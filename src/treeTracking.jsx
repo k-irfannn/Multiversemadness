@@ -3,7 +3,8 @@ import Webcam from './Webcam'
 
 const motion = {current: [0,0,0]}
 const gesture = {current: null}
-window.treeInput = {motion, gesture}
+const gaze = {current:null}
+window.treeInput = {motion, gesture, gaze}
 createRoot(document.querySelector('#tracking')).render(
-  <Webcam motion={motion} gesture={gesture} setTracking={() => {}} tree />
+  <Webcam gaze={gaze} motion={motion} gesture={gesture} setTracking={() => {}} tree />
 )

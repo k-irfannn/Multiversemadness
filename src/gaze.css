@@ -1,0 +1,34 @@
+/* Keep tracking controls clear of the search field and calibration targets. */
+@media(min-width:911px) and (max-width:1480px){
+  #tracking{left:calc(clamp(242px,24vw,310px) + 28px)}
+}
+@media(max-width:550px){
+  aside button{padding:7px 6px;gap:4px}
+  aside button svg{width:14px}
+}
+.calibration{
+  position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:rgba(0,7,19,.86)
+}
+body:has(.calibration) :is(#atlas,nav,#card,#stars,#profile){visibility:hidden}
+.eyeTarget,#gazeCursor{
+  position:fixed;pointer-events:none;border-radius:50%;transform:translate(-50%,-50%);
+}
+.eyeTarget{
+  width:38px;height:38px;border:1px solid #85ffdf;
+  background:radial-gradient(circle,#fff 0 4px,#75efd1 5px,#084949 7px,#071e30 9px);
+  box-shadow:0 0 0 9px #67e6bd22,0 0 32px #6affcf75
+}
+#gazeCursor{
+  z-index:1;width:34px;height:34px;left:0;top:0;
+  border:1px solid #93fbe9;box-shadow:0 0 12px #51f1dc88,inset 0 0 7px #0a324e;
+  background:radial-gradient(circle,#ccfff4 2px, transparent 3px)
+}
+#gazeCursor.locked{border-color:#ffcf70;background:none}
+#gazeCursor.locked:before{
+  content:'';position:absolute;inset:-4px;border-radius:50%;
+  background:conic-gradient(#ffd580 var(--progress),#01162766 0);
+  mask:radial-gradient(closest-side,transparent 78%,black 81%);
+}
+.calibration{pointer-events:auto}
+#gazeCursor{z-index:5}

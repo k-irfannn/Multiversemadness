@@ -636,6 +636,17 @@ function frame(now){
   if(document.hidden){requestAnimationFrame(frame);return}
   const dt=clamp((now-last)/1000,0,.15);last=now
   const input=window.treeInput
+  const gazeMode=!!input?.gaze.enabled
+  // Freeze the shared CPU/GPU clock even during calibration or tracking loss.
+  // Finish growth first so every universe is available on a fresh load.
+  if(gazeMode){
+    if(age.value!==16||pan||tilt||depth){
+      age.value=16;direction=1;pan=tilt=depth=0
+      invalidate()
+    }
+    frames=sampleStart=0
+  }
+  const animate=!paused&&!gazeMode
   if(input?.gesture.current){
     if(destination||manual){leaveBranch();setView(angle,elevation,1)}
     const next=input.gesture.current==='bud'?-1:1
@@ -679,17 +690,18 @@ function frame(now){
     invalidate()
   }
   const moving=Math.abs(x-pan)+Math.abs(y-tilt)+100*Math.abs(z-depth)>.05
-  if(moving||!paused){
+  if(moving||animate){
     const k=1-Math.exp(-dt*8)
     pan+=(x-pan)*k;tilt+=(y-tilt)*k;depth+=(z-depth)*k
-    if(!paused){
+    if(animate){
       clock.value+=dt
       age.value=clamp(age.value+dt*(direction<0?-4:1),0,16)
     }
     invalidate()
-    if(!paused)adapt(now)
+    if(animate)adapt(now)
   }
   if(dirty){dirty=false;paint()}
+  atlas.updateGaze(input?.gaze,now,!!trip||flight<1)
   requestAnimationFrame(frame)
 }
 const profilePanel=document.getElementById('profile')
@@ -793,7 +805,7 @@ document.querySelector('#throne').onclick=()=>{
 document.querySelector('#portrait').onclick=()=>{
   leaveBranch();setView(0,.005,.031);age.value=16;direction=1;invalidate()
 }
-function replay(){leaveBranch();flight=1;setView(.13,.12,1);zoom=1;direction=1;age.value=0;paused=false;invalidate()}
+function replay(){if(window.treeInput?.gaze.enabled)return;leaveBranch();flight=1;setView(.13,.12,1);zoom=1;direction=1;age.value=0;paused=false;invalidate()}
 addEventListener('keydown',e=>{if(e.target.id!=='finder'&&e.target.id!=='chapter'&&e.key.toLowerCase()==='r')replay()})
 
 invalidate();requestAnimationFrame(frame)

@@ -1,3 +1,4 @@
+import {createDwell,gazeTarget} from './gaze.js'
 import {layoutKey,searchTips} from './atlasIndex.js'
 import layout from './atlasLayout.json'
 import {swayRate} from './motion.js'
@@ -100,7 +101,9 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
     if(overlay.hidden===!!active?.visible)overlay.hidden=!active?.visible
     if(active?.visible)overlay.style.transform='translate('+active.x+'px,'+active.y+'px)'
   }
+  let projected=false
   function draw(show,detail){
+    projected=false
     const phase=clock.value*swayRate
     s1=sin(phase);c1=cos(phase);s2=sin(2*phase);c2=cos(2*phase)
     viewport.set(innerWidth,innerHeight)
@@ -251,5 +254,59 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
     if(hover)display(null,false)
     canvas.style.cursor=''
   }
-  return {draw,clear,depthAt,hideHover}
+  const cursor=document.createElement('div')
+  cursor.id='gazeCursor'
+  cursor.hidden=true
+  cursor.setAttribute('aria-hidden','true')
+  document.body.append(cursor)
+  const dwell=createDwell()
+  let candidate=null,quietUntil=0,previousSample=null
+  function releaseGaze(){
+    cursor.hidden=true
+    candidate=previousSample=null
+    dwell(null,0)
+  }
+  function manualInput(){
+    quietUntil=performance.now()+950
+    releaseGaze()
+  }
+  for(const event of ['pointerdown','pointermove','wheel','keydown','resize']){
+    window.addEventListener(event,manualInput,{capture:true,passive:true})
+  }
+  document.addEventListener('visibilitychange',releaseGaze)
+  function updateGaze(gaze,now,inFlight){
+    if(!gaze?.ready||pinned||inFlight||down||!results.hidden){
+      if(!cursor.hidden)releaseGaze()
+      return
+    }
+    const point=gaze.current
+    if(!point||now-point.time>300||now<quietUntil){
+      if(!cursor.hidden)releaseGaze()
+      return
+    }
+    if(previousSample===point)return
+    const x=point.x*innerWidth,y=point.y*innerHeight
+    if(!el('profile').hidden||document.querySelector('dialog[open]')||
+        document.elementFromPoint(x,y)!==canvas){
+      releaseGaze()
+      return
+    }
+    if(!point.steady)releaseGaze()
+    previousSample=point
+    if(hover)hideHover()
+    cursor.hidden=false
+    if(enabled&&point.steady&&!projected){tips.forEach(project);projected=true}
+    const radius=Math.min(48,Math.max(26,innerWidth*.035))
+    candidate=enabled&&point.steady?gazeTarget(tips,x,y,radius,candidate):null
+    const {progress,activate}=dwell(candidate,point.time)
+    cursor.classList.toggle('locked',!!candidate)
+    cursor.style.transform='translate('+(candidate?.x??x)+'px,'+(candidate?.y??y)+'px) translate(-50%,-50%)'
+    cursor.style.setProperty('--progress',progress*100+'%')
+    if(activate){
+      const selected=candidate
+      releaseGaze()
+      focus(selected,true)
+    }
+  }
+  return {draw,clear,depthAt,hideHover,updateGaze}
 }
