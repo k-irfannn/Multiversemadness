@@ -79,3 +79,46 @@ test('calibration tolerates a single missed dot and checks center drift',()=>{
   samples[samples.length-1]=signal({x:.05,y:.98})
   assert.equal(fitGaze(samples),null)
 })
+
+import {createEyeCalibration,checkDots} from './src/gaze.js'
+const frontal=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]
+test('3D eye rays compensate for head rotation and reject unusable pose',()=>{
+  const a=eyeSignal(face(),640,480,frontal)
+  const tilted=[...frontal]
+  tilted[8]=.1
+  tilted[10]=Math.sqrt(.99)
+  const b=eyeSignal(face(-.0042),640,480,tilted)
+  assert.ok(Math.abs(a.ray.x-b.ray.x)<.001)
+  assert.ok(Math.abs(a.x-b.x)>.04)
+  assert.equal(eyeSignal(face(),640,480,[]).ray,null)
+})
+test('independent checks choose the more accurate mapping and measure pixel error',()=>{
+  for(const useRay of [true,false]){
+    const sample=createEyeCalibration(1000,700)
+    let result
+    for(let t=0;t<22000;t+=50){
+      const i=result?.index??0
+      const dot=[...targets,...checkDots][i]
+      const good=signal(dot),bad=signal({...dot,x:dot.x+(i>=targets.length?.1:0)})
+      result=sample({...useRay?bad:good,ray:useRay?good:bad},t)
+      if(result.fit)break
+    }
+    assert.equal(result.mode,useRay?'3D':'Iris')
+    assert.ok(result.error<1)
+  }
+})
+
+import {indexGazeTargets} from './src/gaze.js'
+test('spatial index preserves direct gaze selection across cell boundaries',()=>{
+  const tips=Array.from({length:4093},(_,i)=>({x:i*103%1171,y:i*67%773,visible:i%7!==0}))
+  const nearby=indexGazeTargets(tips)
+  let current=null
+  for(let x=0;x<1200;x+=17){
+    const y=x*37%760
+    const candidates=nearby(x,y)
+    assert.ok(candidates.length<500)
+    const expected=gazeTarget(tips,x,y,48,current)
+    assert.equal(gazeTarget(candidates,x,y,48,current),expected)
+    current=expected
+  }
+})

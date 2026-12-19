@@ -60,3 +60,34 @@ test('only matching, sustained two-hand gestures change the flower',()=>{
   assert.equal(bloomGesture(state,[open,open],800),null)
   assert.equal(bloomGesture(state,[open,open],1000),'bloom')
 })
+
+import {trackHands} from './src/pose.js'
+test('stable palm and pinch reject jitter and one bad frame but follow deliberate movement',()=>{
+  const state={}
+  let p
+  for(let i=0;i<30;i++){
+    const noise=i===12?1:Math.sin(i)*.02
+    ;[p]=trackHands(state,[palm(.8+noise,.5+noise*.16)],i*33)
+    assert.ok(Math.abs(p.x-.5)<.002&&Math.abs(p.gap-.8)<.015)
+  }
+  for(let i=30;i<34;i++)[p]=trackHands(state,[palm(.15,.35,.62)],i*33)
+  assert.ok(p.x<.36&&p.y>.61&&p.gap<.18)
+})
+test('brief second-hand detections and dropouts do not switch modes',()=>{
+  const state={},a=palm(.7,.3),b=palm(.4,.8)
+  trackHands(state,[a],0)
+  assert.equal(trackHands(state,[b,a],35)[0].x,a.x)
+  assert.equal(trackHands(state,[a,b],70).length,1)
+  assert.equal(trackHands(state,[b,a],135).length,2)
+  assert.equal(trackHands(state,[a],180).length,0)
+  assert.equal(trackHands(state,[a],400).length,1)
+})
+test('loss of tracking clears the old steering origin and interrupted two-hand holds',()=>{
+  const state={},a=palm(.2)
+  trackHands(state,[a],0)
+  state.center=a
+  trackHands(state,[palm(.8,.8)],800)
+  assert.equal(state.center,null)
+  assert.equal(bloomGesture(state,[a,a],1000),null)
+  assert.equal(bloomGesture(state,[a,a],1900),null)
+})

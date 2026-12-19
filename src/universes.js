@@ -1,4 +1,4 @@
-import {createDwell,gazeTarget} from './gaze.js'
+import {createDwell,gazeTarget,indexGazeTargets} from './gaze.js'
 import {layoutKey,searchTips} from './atlasIndex.js'
 import layout from './atlasLayout.json'
 import {swayRate} from './motion.js'
@@ -101,9 +101,9 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
     if(overlay.hidden===!!active?.visible)overlay.hidden=!active?.visible
     if(active?.visible)overlay.style.transform='translate('+active.x+'px,'+active.y+'px)'
   }
-  let projected=false
+  let nearby=null
   function draw(show,detail){
-    projected=false
+    nearby=null
     const phase=clock.value*swayRate
     s1=sin(phase);c1=cos(phase);s2=sin(2*phase);c2=cos(2*phase)
     viewport.set(innerWidth,innerHeight)
@@ -295,9 +295,12 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
     previousSample=point
     if(hover)hideHover()
     cursor.hidden=false
-    if(enabled&&point.steady&&!projected){tips.forEach(project);projected=true}
+    if(enabled&&point.steady&&!nearby){
+      tips.forEach(project)
+      nearby=indexGazeTargets(tips)
+    }
     const radius=Math.min(48,Math.max(26,innerWidth*.035))
-    candidate=enabled&&point.steady?gazeTarget(tips,x,y,radius,candidate):null
+    candidate=enabled&&point.steady?gazeTarget(nearby(x,y),x,y,radius,candidate):null
     const {progress,activate}=dwell(candidate,point.time)
     cursor.classList.toggle('locked',!!candidate)
     cursor.style.transform='translate('+(candidate?.x??x)+'px,'+(candidate?.y??y)+'px) translate(-50%,-50%)'

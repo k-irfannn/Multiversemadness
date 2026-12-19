@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { createCalibration, createFixation, eyeSignal, targets } from './gaze'
+import { createEyeCalibration, createFixation, eyeSignal, targets, calibrationDots } from './gaze'
 import './gaze.css'
-import { createDetector } from './tracking'
-import { facePosition, offset, handPosition, handOffset, bloomGesture } from './pose'
+import eyeTrackerLicense from './EyeTracker-LICENSE.txt?raw'
+import { facePosition, offset, handPosition, trackHands, handOffset, bloomGesture } from './pose'
 
 export default function Webcam({ gaze, gesture, motion, setTracking, tree = false }) {
   const active = useRef(null)
@@ -18,15 +18,16 @@ export default function Webcam({ gaze, gesture, motion, setTracking, tree = fals
     gaze.current = null
     session.fit = null
     gaze.ready = false
-    session.calibrate = createCalibration()
+    session.calibrate = createEyeCalibration(innerWidth, innerHeight)
     session.track = createFixation()
     setTarget(0)
     setStatus('Keep your head still and look at each dot')
   }
 
-  function readEyes(session, points, now) {
-    const point = eyeSignal(points, session.video.videoWidth, session.video.videoHeight)
-    if (!point) {
+  function readEyes(session, points, pose, now) {
+    const point = eyeSignal(points, session.video.videoWidth, session.video.videoHeight, pose)
+    const estimate = point && session.fit?.(point)
+    if (!point || (session.fit && !estimate)) {
       gaze.current = null
       if (now - session.lastEyes > 450) {
         session.track = createFixation()
@@ -44,17 +45,20 @@ export default function Webcam({ gaze, gesture, motion, setTracking, tree = fals
       }
       if (!result.fit) {
         setTarget(result.index)
-        setStatus('Keep still · Look at dot ' + (result.index+1) + ' of ' + targets.length)
+        setStatus(result.index < targets.length
+          ? 'Keep still · Look at dot ' + (result.index+1) + ' of ' + targets.length
+          : 'Checking accuracy · Look at dot ' + (result.index-targets.length+1) + ' of 4')
         return
       }
       session.fit = result.fit
+      session.quality = result.mode + ' · Check error ' + Math.round(result.error) + ' px'
       gaze.ready = true
       session.startFocus = now + 650
       setTarget(null)
     }
-    setStatus('Hold your gaze on a star for 1.2 seconds to focus')
+    setStatus(session.quality + ' · Hold your gaze on a star for 1.2 seconds')
     if (now < session.startFocus) return
-    gaze.current = session.track(session.fit(point), now)
+    gaze.current = session.track(estimate, now)
   }
 
   function stop(message = '') {
@@ -101,14 +105,14 @@ export default function Webcam({ gaze, gesture, motion, setTracking, tree = fals
     setStatus('Allow camera access to begin')
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio:false, video:{ facingMode:'user', width:{ideal:eyes?1280:640}, height:{ideal:eyes?720:480}, frameRate:{ideal:eyes?30:24} }
+        audio:false, video:{ facingMode:'user', width:{ideal:eyes?1280:640}, height:{ideal:eyes?720:480}, frameRate:{ideal:eyes||hand?30:24} }
       })
       if (!live()) return stream.getTracks().forEach(track => track.stop())
       session.stream = stream
       stream.getVideoTracks()[0].onended = () => live() && stop('Camera disconnected')
       video.srcObject = stream
       setStatus('Starting local tracking…')
-      await video.play()
+      const [, {createDetector}] = await Promise.all([video.play(), import('./tracking')])
       if (!live()) return
       const detector = await createDetector(next)
       if (!live()) return detector.close()
@@ -119,31 +123,35 @@ export default function Webcam({ gaze, gesture, motion, setTracking, tree = fals
       }
       let lastSeen = -Infinity, lastTime = -1
       // Process at most one fresh frame per interval, and skip hidden tabs.
-      let lastDetection = -Infinity
+      let lastDetection = -Infinity, cost = 0
+      const minimum = eyes || hand ? 28 : 60
       function schedule() {
         if (video.requestVideoFrameCallback) session.frame = video.requestVideoFrameCallback(tick)
-        else session.timer = setTimeout(tick, 65)
+        else session.timer = setTimeout(tick, Math.max(minimum, cost*1.6 - (performance.now()-lastDetection)))
       }
       function tick() {
         if (!live()) return
         try {
           const now = performance.now()
-          if (document.hidden || now - lastDetection < (eyes ? 30 : 60)) return schedule()
+          if (document.hidden || now - lastDetection < Math.max(minimum, cost*1.6)) return schedule()
           if (video.readyState >= 2 && video.currentTime !== lastTime) {
             lastDetection = now
             lastTime = video.currentTime
             const result = detector.detectForVideo(video, now)
+            // Smooth inference cost so a single slow frame cannot halve the
+            // sampling rate. Always leave time for camera and WebGL updates.
+            cost += .22*(Math.min(62,performance.now()-now)-cost)
             if (eyes) {
-              readEyes(session, result.faceLandmarks[0], now)
+              readEyes(session, result.faceLandmarks[0], result.facialTransformationMatrixes?.[0]?.data, now)
               schedule()
               return
             }
-            const hands = hand ? result.landmarks.map(points =>
-              handPosition(points, video.videoWidth, video.videoHeight)) : []
+            const hands = hand ? trackHands(session, result.landmarks.map(points =>
+              handPosition(points, video.videoWidth, video.videoHeight)), now) : []
             const command = bloomGesture(session, hands, now)
             const box = !hand && result.detections[0]?.boundingBox
             if (hands.length === 2) {
-              session.lastPair = lastSeen = now
+              lastSeen = now
               session.center = null
               motion.current = [0,0,0]
               setTracking(true)
@@ -153,7 +161,7 @@ export default function Webcam({ gaze, gesture, motion, setTracking, tree = fals
               else setStatus(command === 'bud' ? 'Bud · Spread both pinches to bloom'
                 : command === 'bloom' ? 'Bloom · Pinch both hands to close'
                 : 'Two hands · Pinch both for a bud · Spread both to bloom')
-            } else if (box || (hands.length === 1 && now - (session.lastPair ?? -Infinity) > 400)) {
+            } else if (box || hands.length === 1) {
               const point = hand ? hands[0] : facePosition(box,video.videoWidth,video.videoHeight)
               session.center ??= point
               motion.current = (hand ? handOffset : offset)(session.center,point)
@@ -164,7 +172,7 @@ export default function Webcam({ gaze, gesture, motion, setTracking, tree = fals
               else setStatus(hand ? 'Pinch to zoom in · Spread to zoom out · Show both hands to bloom' : 'Move your head to look around · Lean in to zoom')
             }
           }
-          if (!eyes && now - lastSeen > 750) {
+          if (!eyes && now - lastSeen > (hand ? 480 : 750)) {
             motion.current = [0,0,0]
             setStatus(hand ? 'Show one palm with thumb and index slightly apart' : 'Face the camera to track')
             setReady(false)
@@ -185,12 +193,13 @@ export default function Webcam({ gaze, gesture, motion, setTracking, tree = fals
   }
 
   return <>
+  <pre hidden>{eyeTrackerLicense}</pre>
   <aside>
     <span role="status">{status}</span>
     {ready && <button onClick={() => {active.current.center = null}}>Recenter</button>}
     {['head','hand','gaze'].map(kind => (
       <button key={kind} aria-pressed={mode === kind}
-        title={kind==='gaze' ? 'Calibrate with ten dots, then look at a star to focus. Camera processing stays in this browser.' : 'Uses your camera locally. No audio or recording.'}
+        title={kind==='gaze' ? 'Follow ten calibration dots and four accuracy checks, then look at a star to focus. Camera processing stays in this browser.' : 'Uses your camera locally. No audio or recording.'}
         onClick={() => mode === kind ? stop() : start(kind)}>
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -205,7 +214,7 @@ export default function Webcam({ gaze, gesture, motion, setTracking, tree = fals
     {mode && <button onClick={() => stop()}>Camera off</button>}
   </aside>
   {target !== null && <div className="calibration" aria-hidden="true">
-    <div key={target} className="eyeTarget" style={{left:targets[target].x*100+'%',top:targets[target].y*100+'%'}} />
+    <div key={target} className="eyeTarget" style={{left:calibrationDots[target].x*100+'%',top:calibrationDots[target].y*100+'%'}} />
   </div>}
   </>
 }

@@ -28,7 +28,7 @@ export async function createDetector(mode) {
     }, {
       baseOptions: {modelAssetBuffer: new Uint8Array(bytes)},
       runningMode: 'VIDEO',
-      ...(gaze ? {numFaces: 1, minFaceDetectionConfidence: 0.6} : hand ? {numHands: 2, minHandDetectionConfidence: 0.6} : {minDetectionConfidence: 0.6})
+      ...(gaze ? {numFaces: 1, outputFacialTransformationMatrixes: true, minFaceDetectionConfidence: 0.6} : hand ? {numHands: 2, minHandDetectionConfidence: 0.7, minTrackingConfidence: 0.5, minHandPresenceConfidence: 0.6} : {minDetectionConfidence: 0.6})
     })
   } finally {
     URL.revokeObjectURL(url)

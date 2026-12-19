@@ -38,9 +38,58 @@ export function bloomGesture(state, hands, now) {
   const next = hands.length !== 2 ? null
     : hands.every(p => p.gap < 0.34) ? 'bud'
     : hands.every(p => p.gap > 0.86) ? 'bloom' : null
-  if (state.pending !== next) {
+  const interrupted = now - state.lastGestureFrame > 250
+  state.lastGestureFrame = now
+  if (interrupted || state.pending !== next) {
     state.pending = next
     state.since = now
   }
   return next && now - state.since >= 150 ? next : null
+}
+
+// Reject a single bad landmark frame. Filter palm and pinch independently
+// so fast finger motion cannot amplify steering noise (or vice versa).
+function filterPalm(state,raw,now){
+  const dt=now-state.lastPalm
+  state.lastPalm=now
+  if(!state.filtered||dt>220){
+    state.previous=state.latest=state.filtered=raw
+    return raw
+  }
+  const before=state.previous,last=state.latest,base=state.filtered
+  state.previous=last
+  state.latest=raw
+  function axis(key,noise){
+    const a=before[key],b=last[key],c=raw[key]
+    const median=Math.max(Math.min(a,b),Math.min(Math.max(a,b),c))
+    const delta=median-base[key]
+    const speed=Math.min(1,Math.abs(delta)/noise)
+    return base[key]+delta*(-Math.expm1(-dt/(15+100*(1-speed)**3)))
+  }
+  state.filtered={x:axis('x',.024),y:axis('y',.03),gap:axis('gap',.18)}
+  return state.filtered
+}
+
+export function trackHands(state,hands,now){
+  if(now-(state.seen??-Infinity)>480){
+    state.center=state.filtered=state.pairStart=null
+  }
+  if(now-(state.seen??-Infinity)>200)state.pairStart=null
+  if(hands.length)state.seen=now
+  if(hands.length===2){
+    state.pairStart??=now
+    if(now-state.pairStart>=85||now-state.lastPair<180){
+      state.lastPair=now
+      state.filtered=state.center=null
+      return hands
+    }
+    // Detector order can change when a second palm enters the frame.
+    const p=state.filtered
+    if(!p)return []
+    const d=h=>Math.hypot(h.x-p.x,h.y-p.y)
+    return [filterPalm(state,d(hands[0])<=d(hands[1])?hands[0]:hands[1],now)]
+  }
+  state.pairStart=null
+  if(!hands.length||now-state.lastPair<180)return []
+  return [filterPalm(state,hands[0],now)]
 }
