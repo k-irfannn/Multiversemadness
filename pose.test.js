@@ -38,14 +38,16 @@ test('pinch and spread change zoom independently of rotation',()=>{
 })
 test('moving the palm or changing hand size preserves relative zoom',()=>{
   const [az,el,z] = handOffset(palm(0.8),palm(0.8,0.35,0.4,0.2))
-  assert.ok(az<-40 && el<-16 && Math.abs(z)<1e-6)
+  assert.ok(az>40 && el>16 && Math.abs(z)<1e-6)
 })
-test('a five percent palm shift gives 21.6 degrees horizontally and 13.2 vertically',()=>{
+test('inverted palm steering preserves sensitivity on both axes',()=>{
   const [az,el] = handOffset(palm(0.8),palm(0.8,0.45,0.45))
-  assert.ok(Math.abs(az+21.6)<1e-6 && Math.abs(el+13.2)<1e-6)
+  const [reverseX,reverseY] = handOffset(palm(0.8),palm(0.8,0.55,0.55))
+  assert.ok(Math.abs(reverseX+21.6)<1e-6 && Math.abs(reverseY+13.2)<1e-6)
+  assert.ok(Math.abs(az-21.6)<1e-6 && Math.abs(el-13.2)<1e-6)
 })
 test('hand rotation and pinch zoom stay bounded',()=>{
-  assert.deepEqual(handOffset(palm(1.5),palm(0,0.1,0.1)),[-135,-68,-0.65])
+  assert.deepEqual(handOffset(palm(1.5),palm(0,0.1,0.1)),[135,68,-0.65])
 })
 
 import {bloomGesture} from './src/pose.js'

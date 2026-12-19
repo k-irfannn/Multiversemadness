@@ -27,8 +27,8 @@ export function handPosition(points, width, height) {
 
 export function handOffset(center, point) {
   return [
-    limit((point.x-center.x)*432,135),
-    limit((point.y-center.y)*264,68),
+    limit((center.x-point.x)*432,135),
+    limit((center.y-point.y)*264,68),
     limit((point.gap-center.gap)*0.8,0.65)
   ]
 }
