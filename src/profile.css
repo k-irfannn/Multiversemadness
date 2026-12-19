@@ -1,0 +1,37 @@
+.reading #atlas,.reading #card{display:none}
+#profile{
+ position:fixed;right:18px;top:18px;bottom:18px;z-index:5;
+ width:min(395px,36vw);overflow:hidden;border:1px solid #30665e;
+ background:linear-gradient(145deg,#092b2af7,#021417fa 28%,#040d19fa);
+ box-shadow:0 14px 60px #0009;border-radius:22px;color:#d8ece9;font:14px/1.55 system-ui,sans-serif
+}
+#profile:not([hidden]){display:flex;flex-direction:column}
+#profile header{padding:22px 22px 16px;border-bottom:1px solid #26514c}
+#profile h2{font:normal 30px/1.2 Georgia,serif;color:#fff4ce;margin:5px 0 16px}
+#profile header small,#story h3{color:#85e4c2;letter-spacing:.16em;text-transform:uppercase;font-size:11px;font-weight:600}
+#closeProfile{position:absolute;top:11px;right:12px;font-size:23px;line-height:1;color:#c7e9dd}
+#chapter{width:100%;border:1px solid #356359;border-radius:10px;background:#0c2528;color:#e2f6ef;padding:9px 12px;font:inherit;cursor:pointer}
+#story{position:relative;overflow:auto;overscroll-behavior:contain;scrollbar-color:#33605b transparent;padding:0 22px 16px;outline-offset:-3px}
+#story section{padding-top:19px}
+#story h3,#story dl{margin:0 0 10px}
+#story h4{font-size:13px;color:#e8d39f;letter-spacing:.035em;margin:18px 0 7px}
+#story dl div{display:grid;grid-template-columns:32% 1fr;gap:10px;border-bottom:1px solid #a1eac015;padding:9px 0}
+#story dt{color:#86afaa;font-size:13px}
+#story dd{margin:0}
+#story ul{padding-left:17px;margin:0}
+#story li::marker{color:#5bb7a3}
+#story section>ul li{margin-bottom:11px}
+#story strong{color:#fff1ca}
+#story p{margin:0 0 12px}
+@media(min-width:801px){.reading nav,.reading aside{left:calc(50% - min(197.5px,18vw) - 8px);position:fixed;transform:translateX(-50%)}
+.reading aside{width:61vw}}
+@media(max-width:800px){
+ #profile{inset:auto 10px calc(3% + 48px);width:auto;height:40dvh;border-radius:17px}
+ #profile header{padding:10px 14px}
+ #profile header small{display:none}
+ #profile h2{font-size:22px;margin:0 0 7px}
+ #chapter{padding:6px 8px}
+ #story{padding:0 14px 12px}
+ #closeProfile{top:4px}
+ .reading aside span:empty{display:none}
+}

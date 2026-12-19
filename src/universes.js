@@ -1,0 +1,255 @@
+import {layoutKey,searchTips} from './atlasIndex.js'
+import layout from './atlasLayout.json'
+import {swayRate} from './motion.js'
+import * as T from 'three'
+import {recordFor,renderAppearance} from './appearances.js'
+import source from './universes.txt?raw'
+
+const records=source.trim().split(/^-{20,}\s*$/m).map(s=>s.trim()).filter(Boolean).map(row=>{
+  const [,name,first,details]=row.match(/^Universe: (.*)\r?\nFirst Appearance: (.*)\r?\nDetails: (.*)$/)
+  return recordFor(name,first,details)
+})
+
+// Farthest-point sampling spreads the records through the whole crown,
+// including its less populated limbs. No two records share a tip.
+function distribute(buds){
+  if(buds.length<records.length)throw new Error('Insufficient branch tips')
+  if(layout.tips.length===records.length&&layout.key===layoutKey(buds)){
+    return records.map((record,i)=>({...buds[layout.tips[i]],record,x:0,y:0,visible:false}))
+  }
+  const distance=new Float64Array(buds.length).fill(Infinity)
+  const tips=[]
+  let next=0
+  for(const record of records){
+    const tip=buds[next]
+    tips.push({...tip,record,x:0,y:0,visible:false})
+    let best=-1
+    for(let i=0;i<buds.length;i++){
+      if(distance[i]===0)continue
+      distance[i]=Math.min(distance[i],tip.p.distanceToSquared(buds[i].p))
+      if(distance[i]>best){best=distance[i];next=i}
+    }
+  }
+  return tips
+}
+
+export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentGLSL,visit,restore,overviewPath,highlight}){
+  const tips=distribute(buds)
+  // Resolve the fixed spatial phases once. Per-frame picking now needs only
+  // four trigonometric calls for the entire canopy.
+  const {sin,cos}=Math
+  const waves=new Float32Array(tips.length*8)
+  tips.forEach((tip,i)=>{
+    const {x,y,z}=tip.p,lift=T.MathUtils.smoothstep(y,1.1,7.6)
+    let k=tip.wave=i*8
+    for(const [a,r] of [[-.85*y+.71*z,.104],[x*1.9,.036],[x*1.36-z,.049],[-1.06*y+.53*x,.091]]){
+      waves[k++]=lift*r*cos(a)
+      waves[k++]=lift*r*sin(a)
+    }
+  })
+  let s1=0,c1=1,s2=0,c2=1
+  const el=id=>document.getElementById(id)
+  const overlay=el('stars')
+  const finder=el('finder'),results=el('results'),card=el('card')
+  finder.placeholder='Universe, title or actor'
+  let pinned=null,hover=null,down=null,enabled=false
+  // All universe markers share one GPU draw. Only project positions on the
+  // CPU when picking, or when a single highlighted star needs its ring.
+  const layer=new T.Scene(),geo=new T.BufferGeometry()
+  geo.setAttribute('position',new T.Float32BufferAttribute(tips.flatMap(t=>t.p.toArray()),3))
+  geo.setAttribute('birth',new T.Float32BufferAttribute(tips.map(t=>t.birth),1))
+  const material=new T.ShaderMaterial({
+    transparent:true,blending:T.AdditiveBlending,depthTest:false,depthWrite:false,
+    uniforms:{age,time:clock,base:{value:4},ratio:{value:1},gain:{value:1}},
+    vertexShader:currentGLSL+`
+      uniform float age,time,base,ratio,gain;
+      attribute float birth;
+      varying float strength;
+      void main(){
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position+branchOffset(position,time),1.);
+        gl_PointSize=ratio*clamp(base+570.*(1.-gl_Position.z/gl_Position.w),3.2,14.);
+        strength=step(birth,age)*gain*(.64+.34*sin(time*6.2831853/2.6+position.x*3.+position.z));
+      }`,
+    fragmentShader:`
+      varying float strength;
+      void main(){
+        float r=length(gl_PointCoord-.5)*2.;
+        vec3 c=mix(vec3(.13,.64,1.),vec3(1.),1.-smoothstep(.13,.36,r));
+        gl_FragColor=vec4(c,strength*(1.-smoothstep(.19,.65,r)));
+      }`
+  })
+  const stars=new T.Points(geo,material)
+  stars.matrixAutoUpdate=false
+  layer.add(stars)
+  const viewport=new T.Vector2()
+  const world=new T.Vector3(),projection=new T.Matrix4()
+  function project(tip){
+    const w=viewport.x,h=viewport.y
+    tip.visible=false
+    if(!enabled||age.value<tip.birth)return
+    const {x,y,z}=tip.p,k=tip.wave
+    world.set(x+s1*waves[k]+c1*waves[k+1]+s2*waves[k+2]+c2*waves[k+3],
+      y+c1*waves[k+4]-s1*waves[k+5],z+c1*waves[k+6]-s1*waves[k+7]).applyMatrix4(projection)
+    if(Math.abs(world.x)>1||Math.abs(world.y)>1||Math.abs(world.z)>1)return
+    tip.x=(world.x+1)*w/2;tip.y=(1-world.y)*h/2
+    tip.visible=true
+  }
+  function ring(){
+    const active=pinned||hover
+    if(active)project(active)
+    if(overlay.hidden===!!active?.visible)overlay.hidden=!active?.visible
+    if(active?.visible)overlay.style.transform='translate('+active.x+'px,'+active.y+'px)'
+  }
+  function draw(show,detail){
+    const phase=clock.value*swayRate
+    s1=sin(phase);c1=cos(phase);s2=sin(2*phase);c2=cos(2*phase)
+    viewport.set(innerWidth,innerHeight)
+    enabled=show
+    projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(tree.matrixWorld)
+    ring()
+    if(!show||age.value<4)return
+    stars.matrix.copy(tree.matrixWorld)
+    stars.matrixWorldNeedsUpdate=true
+    material.uniforms.ratio.value=renderer.getPixelRatio()
+    material.uniforms.base.value=innerWidth<720?2.7:4.3
+    material.uniforms.gain.value=(detail?.43:innerWidth<720?.61:.94)*(1-.48*highlight.value)
+    const auto=renderer.autoClear
+    renderer.autoClear=false
+    renderer.render(layer,camera)
+    renderer.autoClear=auto
+  }
+  function nearest(x,y,r){
+    let best=null,distance=r*r
+    for(const tip of tips){
+      project(tip)
+      if(!tip.visible)continue
+      const d=(tip.x-x)**2+(tip.y-y)**2
+      if(d<distance){best=tip;distance=d}
+    }
+    return best
+  }
+  function display(tip,pin){
+    hover=pin?null:tip
+    pinned=pin?tip:null
+    card.classList.remove('pathView')
+    card.hidden=!tip
+    card.classList.toggle('pinned',!!pinned)
+    card.style.left=card.style.top=''
+    el('extra').replaceChildren()
+    if(pin)renderAppearance(el('extra'),tip,tips,focus)
+    if(tip){
+      const {name,first,details}=tip.record
+      card.querySelector('h2').textContent=name
+      el('first').textContent=first
+      card.querySelector('p').textContent=details
+      card.scrollTop=0
+      if(!pin){
+        card.style.left=Math.max(10,tip.x+card.offsetWidth+25>innerWidth?tip.x-card.offsetWidth-16:tip.x+16)+'px'
+        card.style.top=Math.max(8,Math.min(innerHeight-card.offsetHeight-10,tip.y-40))+'px'
+      }
+    }
+    ring()
+  }
+  function dismiss(){
+    if(pinned)restore()
+    clear()
+  }
+  function clear(){pending=null;display(null,false);results.hidden=true;finder.value='';canvas.style.cursor=''}
+  // Coalesce high-frequency mouse events into one atlas hit test per frame.
+  let pending=null,hoverFrame=0
+  function pickHover(){
+    hoverFrame=0
+    if(!pending||!enabled)return
+    const tip=nearest(pending.clientX,pending.clientY,9)
+    pending=null
+    canvas.style.cursor=tip?'pointer':''
+    if(!pinned&&tip!==hover)display(tip,false)
+  }
+  canvas.addEventListener('pointermove',e=>{
+    if(!enabled||e.buttons||e.pointerType==='touch')return
+    pending=e
+    if(!hoverFrame)hoverFrame=requestAnimationFrame(pickHover)
+  })
+  canvas.addEventListener('pointerleave',()=>{pending=null;if(hover)display(null,false)})
+  canvas.addEventListener('pointerdown',e=>{
+    results.hidden=true
+    down=e.isPrimary&&e.button===0?{x:e.clientX,y:e.clientY,tip:pending?null:hover}:null
+    pending=null
+    if(hover)display(null,false)
+  })
+  canvas.addEventListener('pointerup',e=>{
+    if(down&&Math.hypot(down.x-e.clientX,down.y-e.clientY)<6){
+      const tip=down.tip||nearest(e.clientX,e.clientY,e.pointerType==='touch'?18:10)
+      if(tip){e.stopImmediatePropagation();focus(tip,true)}
+      else dismiss()
+    }
+    down=null
+  })
+  let showingPath=false
+  function focus(tip,direct=false){
+    results.hidden=true;finder.value='';finder.blur()
+    display(tip,true)
+    showingPath=false
+    el('visit').textContent='Show full path'
+    visit(tip,direct)
+  }
+  let matches=[]
+  function search(){
+    const term=finder.value.trim().toLowerCase()
+    matches=searchTips(tips,term)
+    results.hidden=false;results.replaceChildren()
+    if(!matches.length)results.textContent='No matching universe'
+    let count=0
+    function page(){
+      for(const tip of matches.slice(count,count+50)){
+        const button=document.createElement('button')
+        button.textContent=tip.record.name;button.onclick=()=>focus(tip)
+        if(term&&tip.record.show){
+          const subtitle=document.createElement('span')
+          subtitle.textContent=tip.record.first+' · '+tip.record.show.year
+          button.append(subtitle)
+        }
+        results.append(button)
+      }
+      count+=50
+      if(count<matches.length){
+        const more=document.createElement('button')
+        more.textContent='Show more…';more.onclick=()=>{page();more.nextElementSibling?.focus();more.remove()}
+        results.append(more)
+      }
+    }
+    page();results.scrollTop=0
+  }
+  finder.oninput=finder.onfocus=search
+  finder.onkeydown=e=>{
+    if(e.key==='Enter'&&matches.length)focus(matches[0])
+    if(e.key==='ArrowDown'){e.preventDefault();results.querySelector('button')?.focus()}
+  }
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'){dismiss();finder.blur()}})
+  document.addEventListener('pointerdown',e=>{if(!el('atlas').contains(e.target))results.hidden=true})
+  el('atlas').addEventListener('focusout',e=>{if(e.relatedTarget&&!el('atlas').contains(e.relatedTarget))results.hidden=true})
+  el('dismiss').onclick=dismiss
+  el('visit').onclick=()=>{
+    if(!pinned)return
+    if(showingPath){focus(pinned);return}
+    showingPath=true
+    card.classList.add('pathView')
+    card.scrollTop=0
+    el('visit').textContent='Zoom to branch'
+    overviewPath()
+  }
+  function depthAt(x,y){
+    const tip=enabled&&nearest(x,y,9)
+    if(!tip)return null
+    project(tip)
+    // Recover eye-space depth from the projected star, including its sway.
+    const m=camera.projectionMatrix.elements
+    return m[14]/(world.z+m[10])
+  }
+  function hideHover(){
+    pending=null
+    if(hover)display(null,false)
+    canvas.style.cursor=''
+  }
+  return {draw,clear,depthAt,hideHover}
+}

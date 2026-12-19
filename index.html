@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Multiverse Tree</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#01040b;color:#adcfde;font:12px monospace;overflow:hidden}
+canvas{display:block;width:100vw;height:100dvh;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+nav{position:fixed;bottom:1.3vh;left:50%;transform:translateX(-50%);display:flex;white-space:nowrap;gap:12px}
+button{color:inherit;background:#01040ba0;border:0;font:inherit;cursor:pointer;padding:8px;opacity:.65}
+button:hover,button:focus{opacity:1;color:white}
+
+#tracking{position:fixed;inset:0 0 auto;z-index:1}
+aside{display:flex;justify-content:center;flex-wrap:wrap;align-items:center;gap:4px;padding:10px 4px}
+aside button{display:flex;gap:6px;align-items:center;opacity:1;border:1px solid #204357;background:#04111eeb;border-radius:20px;padding:8px 13px}
+aside button[aria-pressed=true]{color:#88ffe4;border-color:#44d6bd;background:#063032}
+aside span{order:2;width:100%;text-align:center;padding:4px 8px;color:#abe7ef;text-shadow:0 1px 4px black}
+aside span:empty:before{content:'Camera off · Tracking stays on this device';color:#7193a8}
+@media(max-width:550px){aside button{font-size:11px;padding:7px 9px}aside span{font-size:11px}}
+</style>
+</head><body><div id="tracking"></div>
+<script type="module" src="/src/treeTracking.jsx"></script>
+<style>
+body{background:#020812;color:#c0ebff;font:13px system-ui,sans-serif}
+aside button,nav{background:#041026cc;border:1px solid #ffffff40;box-shadow:0 3px 12px #10291c22;backdrop-filter:blur(12px)}
+aside span,aside span:empty:before{color:white;text-shadow:0 1px 4px #182e26,0 1px 10px #12251a}
+aside span:empty:before{content:'Hover or tap a star · Drag to orbit · Scroll to zoom'}
+aside button[aria-pressed=true]{background:#0b4654;border-color:#68dccc;color:#efffd7}
+button{background:transparent;opacity:1}
+nav{border-radius:30px;align-items:center;padding:4px 12px;bottom:3%;gap:5px}
+nav button{padding:7px 14px}nav button:hover,nav button:focus-visible{color:#87ffe2;background:#133849;border-radius:20px}
+</style>
+<canvas aria-label="Multiverse tree with Loki seated inside. Drag to orbit, pinch or scroll to zoom."></canvas>
+<nav><button id="throne" aria-controls="profile" aria-expanded="false">Loki</button><button id="portrait">Portrait</button><button id="reset">Full tree</button></nav>
+<style>
+#stars{position:fixed;left:-12px;top:-12px;width:24px;height:24px;border-radius:50%;border:2px solid #8effce;box-shadow:0 0 0 2px #02172b;pointer-events:none;background:radial-gradient(white,transparent 62%)}
+#atlas,#card{position:fixed;z-index:3;font:14px/1.5 system-ui,sans-serif}
+#atlas{left:16px;top:14px;width:clamp(242px,24vw,310px)}
+#atlas label,#results,#card{background:rgba(3,13,31,.94);border:1px solid #315168;box-shadow:0 8px 32px #01071270;border-radius:16px}
+#atlas label{display:flex;align-items:center;gap:9px;padding:9px 14px;color:#81f5da;border-radius:24px}
+#finder{border:none;outline:none;min-width:0;width:100%;background:transparent;font:inherit;font-size:16px;color:#e1f6ff;cursor:text}
+#finder::placeholder{color:#abd0dd}
+#atlas label:focus-within{border-color:#6bead8}
+#results{margin-top:6px;max-height:38dvh;overflow:auto;padding:6px}
+#results button{display:block;width:100%;text-align:left;border-radius:9px;overflow-wrap:anywhere}
+#results button:hover,#results button:focus{background:#112d42;color:#9effeb}
+#card{width:min(320px,calc(100vw - 28px));padding:17px 19px;max-height:55dvh;overflow:auto;color:#d7eaff;overflow-wrap:anywhere;z-index:2}
+#card:not(.pinned){pointer-events:none}
+#card.pinned{left:16px;bottom:12%;border-color:#428d92}
+#card h2{margin:0 32px 11px 0;color:#fff;font-size:19px;line-height:1.26}
+#card small{font-size:10px;letter-spacing:.15em;text-transform:uppercase;color:#77e1cf;font-weight:650}
+#card p{margin:10px 0 0}
+#card.pinned{width:min(375px,calc(100vw - 28px));max-height:min(73dvh,calc(88dvh - 85px));overscroll-behavior:contain;scrollbar-color:#32606a transparent}
+#dismiss{position:sticky;float:right;top:0;background:#11293e;border-radius:50%;font-size:21px;width:32px;height:32px;padding:0}
+#extra small{display:block;border-top:1px solid #204054;padding-top:12px;margin:14px 0 6px}
+#extra dl{display:grid;grid-template-columns:1fr 1fr;gap:5px 12px;margin:6px 0 12px;font-size:13px}
+#extra dt{font-weight:550;color:#f4faff}
+#extra dd{margin:0;color:#b1cddd}
+#extra a{color:#84ddda;font-size:12px;text-underline-offset:3px}
+#extra button{font-size:12px;border:1px solid #285364;border-radius:18px;margin:2px 5px 2px 0;padding:6px 10px}
+#extra button:hover{background:#154053}
+#results span{display:block;font-size:12px;color:#abd0dd}
+#card:not(.pinned) button{display:none}
+#card.pathView :is(#first,p,small,#extra){display:none}
+#card.pathView h2{margin-bottom:0}
+#card.pathView #visit{margin-top:9px}
+#visit{border-radius:18px;background:#352b1c;color:#ffe3a1;border:1px solid #76613a;margin-top:14px;padding:6px 14px}
+#card.pinned #pinHint{display:none}
+#pinHint{display:block;margin-top:10px;color:#94abc1;font-size:12px}
+@media(max-width:910px){
+ #atlas{top:auto;bottom:calc(3% + 49px);left:50%;transform:translateX(-50%);width:min(275px,85vw)}
+ #results{position:absolute;bottom:44px;width:100%}
+ #card.pinned{left:50%;transform:translateX(-50%);bottom:calc(3% + 97px);max-height:min(46dvh,calc(88dvh - 110px))}
+ #card{font-size:13px;padding:12px 15px}
+}
+#extra button:is(.portrait,.art){display:block;position:relative;border:0;padding:0;overflow:hidden;border-radius:9px;cursor:zoom-in;background:#102136;box-shadow:0 0 0 1px #80cadb42}
+#extra button:is(.portrait,.art):hover{box-shadow:0 0 0 2px #83f5db}
+#extra img{display:block;width:100%;height:100%;object-fit:contain}
+#extra .art.poster{float:left;width:35%;aspect-ratio:2/3;margin:16px 14px 10px 0}
+#extra .poster+small{border-top:none}
+#extra .art.cover{width:min(72%,228px);aspect-ratio:2/3;margin:16px auto 8px}
+#extra .art:after{content:"⤢";position:absolute;right:5px;bottom:5px;background:#021326df;color:white;border-radius:6px;padding:1px 6px;font-size:17px}
+#extra div+small{clear:both}
+#extra dl{grid-template-columns:1.4fr 1fr;align-items:center;gap:9px 10px}
+#extra dt{display:flex;gap:9px;align-items:center}
+#extra .portrait{flex:0 0 40px;height:48px;margin:0}
+#extra .portrait img{object-fit:cover;object-position:center 25%}
+#viewer{background:#051328;color:white;border:1px solid #347182;padding:12px;border-radius:18px;max-width:94vw;text-align:center}
+#viewer::backdrop{background:#000712dd}
+#viewer img{display:block;object-fit:contain;width:min(78vw,48dvh);height:min(112vw,70dvh);border-radius:10px}
+#viewer button{position:absolute;right:10px;top:10px;background:#041227e6;border:1px solid #577284;border-radius:50%;width:38px;height:38px;font:22px/1 system-ui}
+#viewer strong,#viewer a{display:block;margin-top:7px}
+#viewer a{color:#89e7d8}
+</style>
+<div id="stars" hidden aria-hidden="true"></div>
+<section id="atlas">
+<label><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>
+<input type="search" id="finder" autocomplete="off" aria-label="Search universes" placeholder="Find a universe"></label>
+<div id="results" hidden></div>
+</section>
+<section id="card" hidden><button id="dismiss" aria-label="Close details">×</button>
+<h2></h2><small>First appearance</small><div id="first"></div><p></p>
+<button id="visit">Show full path</button><div id="extra"></div><span id="pinHint">Click to keep open</span></section>
+
+<dialog id="viewer" aria-labelledby="artLabel">
+<button aria-label="Close image">×</button><img alt="">
+<strong id="artLabel"></strong><a target="_blank" rel="noopener noreferrer"></a></dialog>
+<section id="profile" hidden aria-labelledby="profileTitle">
+<header><small>God of Mischief</small><button id="closeProfile" aria-label="Close Loki profile">×</button>
+<h2 id="profileTitle">Loki Laufeyson</h2>
+<select id="chapter" aria-label="Jump to section"></select></header>
+<div id="story" tabindex="0" aria-label="Loki profile content"></div>
+</section>
+<script type="module" src="/src/oak.js"></script>
+</body></html>

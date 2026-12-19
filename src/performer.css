@@ -1,0 +1,57 @@
+#extra .castRows{margin-bottom:10px}
+#extra button.castRow{display:grid;grid-template-columns:40px 1.1fr 1fr 10px;align-items:center;gap:10px;border:0;border-radius:9px;padding:5px 4px;margin:0;width:100%;font-size:13px;text-align:left}
+#extra .castRow:after{content:'›';color:#7cdccb;font-size:19px}
+#extra .castRow strong{color:#f0f8ff;font-weight:550}
+#extra .castRow span{color:#b1cddd}
+#extra .castRow img,#extra .castRow b{border-radius:7px;width:40px;height:48px;object-fit:cover;object-position:50% 25%;background:#143346;display:grid;place-items:center}
+#performer{width:min(760px,94vw);max-height:90dvh;overscroll-behavior:contain;padding:0;border:1px solid #376775;border-radius:20px;background:linear-gradient(125deg,#0b2635,#040f20 60%);color:#c3dae9;font:14px/1.45 system-ui,sans-serif;scrollbar-color:#33566e transparent;box-shadow:0 20px 90px #0009}
+#performer::backdrop{background:#010613ad}
+#performer header{position:sticky;top:0;background:#0a2030;display:flex;justify-content:space-between;padding:3px 14px;align-items:center;z-index:1}
+#performer header button{color:#9be9da}
+#performer header button:last-child{font-size:23px;line-height:1}
+.actorHero{display:flex;align-items:center;gap:19px;padding:18px 23px;border-bottom:1px solid #26455a}
+#performer .portrait{padding:0;cursor:zoom-in;flex:none}
+#performer .portrait img{width:88px;height:112px;object-fit:cover;object-position:center 25%;border-radius:10px;display:block}
+#performer h2{margin:0 0 3px;color:white;font-size:clamp(20px,4vw,27px);line-height:1.15}
+#performer strong{display:block;font-weight:500;margin-top:6px;color:#92ecdc}
+#performer a{color:#a9d7e6;text-decoration:none}
+#performer a:hover{text-decoration:underline}
+.actorLinks{display:flex;gap:13px;flex-wrap:wrap;font-size:12px;margin-top:9px}
+.actorBody{display:grid;grid-template-columns:2fr 3fr;gap:20px;padding:18px 22px 0}
+.actorBody section{min-width:0}
+#performer h3{margin:0 0 9px;text-transform:uppercase;letter-spacing:.12em;font-size:11px;color:#8ef5d9}
+#performer p,#performer footer{color:#a1bccc;font-size:12px;margin:0 0 12px}
+#performer footer{padding:14px 22px;margin:0}
+.actorFilms,.actorJumps{overflow:auto;max-height:39dvh;scrollbar-width:thin;padding-right:6px}
+#performer .actorBody button{color:#93f4de;border-radius:8px;background:#103144;text-align:left;font-weight:550}
+#performer .actorBody button:hover,#performer .actorBody button:focus-visible{background:#1a5361}
+.actorJumps button{display:block;width:100%;margin-bottom:6px;padding:9px 12px}
+.actorJumps button:before{content:'↗';float:right}
+.actorJumps button[aria-current]{box-shadow:inset 0 0 0 1px #49b5ab}
+.actorJumps button[aria-current]:before{content:'Here';font-size:11px}
+#performer small{display:block;color:#b2cfdf;font-weight:400;font-size:12px;margin-top:3px}
+#filmFilter{width:100%;background:#020b19;color:white;border:1px solid #33546b;border-radius:10px;font:inherit;padding:9px 12px;margin:1px 0 9px}
+#filmFilter::placeholder{color:#9dbbcc}
+.actorFilms article{display:grid;grid-template-columns:46px 1fr;padding:9px 1px;border-bottom:1px solid #1b3549}
+.actorFilms time{font-size:13px;color:#81b1c7}
+#performer .actorFilms a{color:#f3f8ff;font-weight:520;display:block}
+.actorFilms button{font-size:12px;padding:4px 8px;margin:5px 4px 0 0}
+.actorFilms summary{cursor:pointer;color:#8fe7d9;font-size:13px}
+@media(max-width:630px){
+ .actorBody{display:block;padding:15px}
+ .actorHero{padding:12px 15px;gap:12px;font-size:12px}
+ #performer .portrait img{width:66px;height:88px}
+ .actorLinks{gap:9px}
+ .actorJumps{display:flex;gap:8px;margin-bottom:10px;max-height:145px}
+ .actorJumps button{flex:0 0 72%;overflow:auto}
+ .actorFilms{max-height:34dvh}
+ #filmFilter{font-size:16px}
+}
+#performer .distinction{color:#efd69b}
+@media(max-width:630px){
+ .actorJumps{display:grid;grid-template-columns:1fr 1fr;gap:6px;max-height:112px}
+ .actorJumps button{margin:0;padding:7px;font-size:12px}
+ .actorJumps button small{font-size:11px}
+ .actorJumps button[aria-current]:before{content:'•'}
+}
+.actorFilms article[hidden]{display:none}
