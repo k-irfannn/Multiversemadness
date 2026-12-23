@@ -24,15 +24,8 @@ function append(parent,tag,text){
   return node
 }
 
-const counterparts=[
-  ['616Prime Marvel Universe','199999'],['41578','10005'],['96283','120703'],
-  ['121698','15866','828','94000'],['41633','66345'],['838','199999'],
-  ['1130','365','353'],['42','616B'],['3488','60808'],['400083','400005'],
-  ['58732','58627','47281'],['600001','600043','697064'],['12933','21514']
-].map(group=>group.map(id=>'Earth-'+id))
-
-export function renderAppearance(panel,current,tips,select){
-  const {name,show,first,details,series}=current.record
+export function renderAppearance(panel,current,tips,select,production,sameSeries,sameIssue,bindPreview){
+  const {show}=current.record
   artwork(panel,current.record)
   if(show){
     append(panel,'small',show.format+' · '+show.year)
@@ -53,24 +46,19 @@ export function renderAppearance(panel,current,tips,select){
     link.target='_blank'
     link.rel='noopener noreferrer'
   }
-  function links(label,items){
+  function links(label,items,kind){
     if(!items.length)return
-    append(panel,'small',label)
+    append(panel,'small',label).className=kind
     const strip=append(panel,'div','')
-    for(const tip of items.slice(0,6)){
+    strip.className='connections '+kind
+    for(const tip of items){
       const button=append(strip,'button',tip.record.name)
       button.title=tip.record.first+' · '+tip.record.details
+      bindPreview(button,tip)
       button.onclick=()=>select(tip)
     }
   }
-  const others=tips.filter(t=>t!==current)
-  const ids=new Set(details.match(/\bEarth-[\w-]+/gi)?.map(s=>s.toLowerCase()))
-  const related=counterparts.filter(g=>g.includes(name)).flat()
-  links('Referenced worlds',others.filter(({record:r})=>ids.has(r.name.split(' ')[0].toLowerCase())))
-  links('Related stories',others.filter(t=>related.includes(t.record.name)))
-  if(show||series){
-    links(show?'In this production':'In this issue',others.filter(({record:r})=>
-      r.first===first&&(!show||r.show?.source===show.source)))
-  }
-  if(series)links('From the same series',others.filter(({record:r})=>r.series===series&&r.first!==first))
+  links('In this production',production,'production')
+  links('In this issue',sameIssue,'issue')
+  links('From the same series',sameSeries,'series')
 }

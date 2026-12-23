@@ -28,3 +28,52 @@ export function searchTips(tips,term){
   for(const bucket of buckets)if(bucket)matches.push(...bucket)
   return matches
 }
+
+// Screen records for a single production can be split over multiple
+// catalog entries. Preserve catalog order and keep separate episodes apart.
+export function indexProductions(tips){
+  const groups=new Map(),membership=new Map()
+  for(const tip of tips){
+    const {show,first}=tip.record
+    if(!show)continue
+    const key=JSON.stringify([first,show.source])
+    if(!groups.has(key))groups.set(key,[])
+    const group=groups.get(key)
+    group.push(tip)
+    membership.set(tip,group)
+  }
+  return tip=>membership.get(tip)?.filter(peer=>peer!==tip)??[]
+}
+
+export function indexSeries(tips){
+  const groups=new Map()
+  for(const tip of tips){
+    const {series}=tip.record
+    if(!series)continue
+    if(!groups.has(series))groups.set(series,[])
+    groups.get(series).push(tip)
+  }
+  return ({record:{series,first}})=>groups.get(series)?.filter(t=>t.record.first!==first)??[]
+}
+
+export function indexIssues(tips){
+  const issues=new Map()
+  for(const tip of tips){
+    const {series,first,show}=tip.record
+    if(!series||show)continue
+    if(!issues.has(first))issues.set(first,[])
+    issues.get(first).push(tip)
+  }
+  return tip=>tip.record.series&&!tip.record.show
+    ? issues.get(tip.record.first)?.filter(peer=>peer!==tip)??[]
+    : []
+}
+
+// Zero is an ordinary star. Later groups override less specific links.
+export function markConnections(data,linked,series,issue,production){
+  data.fill(0)
+  for(const tip of linked)data[tip.slot]=1
+  for(const tip of series)data[tip.slot]=2
+  for(const tip of issue)data[tip.slot]=3
+  for(const tip of production)data[tip.slot]=4
+}

@@ -36,7 +36,22 @@ nav button{padding:7px 14px}nav button:hover,nav button:focus-visible{color:#87f
 <canvas aria-label="Multiverse tree with Loki seated inside. Drag to orbit, pinch or scroll to zoom."></canvas>
 <nav><button id="throne" aria-controls="profile" aria-expanded="false">Loki</button><button id="portrait">Portrait</button><button id="reset">Full tree</button></nav>
 <style>
-#stars{position:fixed;left:-12px;top:-12px;width:24px;height:24px;border-radius:50%;border:2px solid #8effce;box-shadow:0 0 0 2px #02172b;pointer-events:none;background:radial-gradient(white,transparent 62%)}
+#stars,.connectedStar{position:fixed;pointer-events:none;border-radius:50%;box-sizing:border-box}
+#stars{left:-9px;top:-9px;width:18px;height:18px;border:1px solid #ffedb5;background:radial-gradient(white 9%,#ffdb89 18%,#ffc57240 38%,transparent 70%);box-shadow:0 0 0 3px #08172185,0 0 20px #ffbd56}
+.connectedStar{left:-10px;top:-10px;width:20px;height:20px;border:1.5px solid white;box-shadow:0 0 9px #bcffff,inset 0 0 6px #73ffff}
+#extra .production{--accent:#ffda87}
+#extra .issue{--accent:#72efa7}
+#extra .series{--accent:#89bcff}
+#extra small:is(.production,.issue,.series){color:var(--accent);display:flex;align-items:center;gap:8px}
+#extra small:is(.production,.issue,.series)::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 9px currentColor}
+#extra .connections{display:flex;gap:6px;flex-wrap:wrap;padding:3px 0}
+#extra .connections button{margin:0;border-color:color-mix(in srgb,var(--accent) 30%,transparent);background:color-mix(in srgb,var(--accent) 6%,transparent);color:var(--accent)}
+#extra .connections button:is(:hover,:focus-visible){border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,transparent);color:white}
+@media(prefers-reduced-motion:no-preference){
+ button{transition:color .16s,background-color .16s,border-color .16s}
+ #card.pinned{animation:reveal .23s ease-out}
+ @keyframes reveal{from{opacity:0;translate:0 6px}}
+}
 #atlas,#card{position:fixed;z-index:3;font:14px/1.5 system-ui,sans-serif}
 #atlas{left:16px;top:14px;width:clamp(242px,24vw,310px)}
 #atlas label,#results,#card{background:rgba(3,13,31,.94);border:1px solid #315168;box-shadow:0 8px 32px #01071270;border-radius:16px}
@@ -49,7 +64,7 @@ nav button{padding:7px 14px}nav button:hover,nav button:focus-visible{color:#87f
 #results button:hover,#results button:focus{background:#112d42;color:#9effeb}
 #card{width:min(320px,calc(100vw - 28px));padding:17px 19px;max-height:55dvh;overflow:auto;color:#d7eaff;overflow-wrap:anywhere;z-index:2}
 #card:not(.pinned){pointer-events:none}
-#card.pinned{left:16px;bottom:12%;border-color:#428d92}
+#card.pinned{left:16px;bottom:12%;border-color:#6bb7c754;background:linear-gradient(142deg,#0c2235f5,#010a18f5 74%);box-shadow:0 14px 42px #0007,inset 0 1px #9dedff16}
 #card h2{margin:0 32px 11px 0;color:#fff;font-size:19px;line-height:1.26}
 #card small{font-size:10px;letter-spacing:.15em;text-transform:uppercase;color:#77e1cf;font-weight:650}
 #card p{margin:10px 0 0}
@@ -63,17 +78,32 @@ nav button{padding:7px 14px}nav button:hover,nav button:focus-visible{color:#87f
 #extra button{font-size:12px;border:1px solid #285364;border-radius:18px;margin:2px 5px 2px 0;padding:6px 10px}
 #extra button:hover{background:#154053}
 #results span{display:block;font-size:12px;color:#abd0dd}
-#card:not(.pinned) button{display:none}
+#card:not(.pinned) button,#card:not(.pinned) #lore{display:none}
+#lore{margin-top:14px;font-size:12px;color:#a5bdd3}
+#lore header{display:flex;align-items:center;gap:7px;margin-bottom:6px}
+#lore header small{margin-right:auto}
+#lore header button{font-size:18px;background:#163148;border-radius:50%;padding:0;width:26px;height:26px;line-height:1}
+#lore>div{border-top:1px solid #294053;padding:7px 0;display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px}
+#lore>div>button{text-align:left;padding:3px 0;color:#a7f6ff;font-weight:600}
+#lore>div>button:before{content:'✧';margin-right:6px;color:#67efe9}
+#lore button:hover,#lore summary:hover{color:white;text-decoration:underline}
+#lore summary{cursor:pointer;color:#c7dcea}
+#lore details[open]{grid-column:1/-1}
+#lore details[open] div{color:#e1edf8;margin:5px 0}
+#lore a{color:#7fdedc;text-underline-offset:3px}
+#card.pathView #lore small{display:block}
 #card.pathView :is(#first,p,small,#extra){display:none}
 #card.pathView h2{margin-bottom:0}
 #card.pathView #visit{margin-top:9px}
-#visit{border-radius:18px;background:#352b1c;color:#ffe3a1;border:1px solid #76613a;margin-top:14px;padding:6px 14px}
+#visit{border-radius:18px;background:#ffcc6110;color:#ffe3a1;border:1px solid #ffc66469;margin-top:14px;padding:7px 15px;font-weight:500}
+#visit:hover{background:#ffcc6128}
+#card.pinned h2{font-weight:600;letter-spacing:-.02em}
 #card.pinned #pinHint{display:none}
 #pinHint{display:block;margin-top:10px;color:#94abc1;font-size:12px}
 @media(max-width:910px){
  #atlas{top:auto;bottom:calc(3% + 49px);left:50%;transform:translateX(-50%);width:min(275px,85vw)}
  #results{position:absolute;bottom:44px;width:100%}
- #card.pinned{left:50%;transform:translateX(-50%);bottom:calc(3% + 97px);max-height:min(46dvh,calc(88dvh - 110px))}
+ #card.pinned{left:50%;transform:translateX(-50%);bottom:calc(3% + 97px);max-height:min(37dvh,calc(88dvh - 110px))}
  #card{font-size:13px;padding:12px 15px}
 }
 #extra button:is(.portrait,.art){display:block;position:relative;border:0;padding:0;overflow:hidden;border-radius:9px;cursor:zoom-in;background:#102136;box-shadow:0 0 0 1px #80cadb42}
@@ -103,7 +133,7 @@ nav button{padding:7px 14px}nav button:hover,nav button:focus-visible{color:#87f
 </section>
 <section id="card" hidden><button id="dismiss" aria-label="Close details">×</button>
 <h2></h2><small>First appearance</small><div id="first"></div><p></p>
-<button id="visit">Show full path</button><div id="extra"></div><span id="pinHint">Click to keep open</span></section>
+<button id="visit">Show full path</button><section id="lore" aria-label="Lore connections"></section><div id="extra"></div><span id="pinHint">Click to keep open</span></section>
 
 <dialog id="viewer" aria-labelledby="artLabel">
 <button aria-label="Close image">×</button><img alt="">

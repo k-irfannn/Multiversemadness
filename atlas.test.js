@@ -13,3 +13,83 @@ test('reordered or changed geometry invalidates the layout',()=>{
  assert.notEqual(layoutKey([a,b]),layoutKey([b,a]))
  assert.notEqual(layoutKey([a,b]),layoutKey([a,a]))
 })
+
+import {indexProductions} from './src/atlasIndex.js'
+test('production branches include every card entry, preserving leading zeros',()=>{
+ const show={source:'film'}
+ const tips=['005','215','0304','400','506','762','800','809'].map(id=>({record:{name:'Earth-'+id,first:'Encore',show}}))
+ const other={record:{first:'Encore',show:{source:'unrelated'}}}
+ const peers=indexProductions([other,...tips])
+ assert.deepEqual(peers(tips[6]),[...tips.slice(0,6),tips[7]])
+ assert.deepEqual(peers(tips[7]),tips.slice(0,7))
+ assert.deepEqual(peers({record:{first:'Encore'}}),[])
+})
+
+import {readFileSync} from 'node:fs'
+test('every production card includes all its other universes in both directions',()=>{
+ const read=file=>readFileSync(new URL('./src/'+file,import.meta.url),'utf8')
+ const shows=new Map()
+ for(const show of JSON.parse(read('screen.json'))){
+   for(const id of Object.keys(show.scenes))shows.set('Earth-'+id,show)
+ }
+ const tips=Array.from(read('universes.txt').matchAll(/^Universe: (.*)\r?\nFirst Appearance: (.*)$/gm),([,name,first])=>{
+   const show=shows.get(name)
+   return {record:{name,first,show:show?.first===first?show:null}}
+ })
+ const peers=indexProductions(tips)
+ let linked=0,total=0
+ for(const tip of tips){
+   const {show,first}=tip.record
+   const expected=show?tips.filter(t=>t!==tip&&t.record.show?.source===show.source&&t.record.first===first):[]
+   assert.deepEqual(peers(tip),expected)
+   if(expected.length)linked++
+   total+=expected.length
+ }
+ console.log({linked,total})
+ assert.ok(linked>0)
+ assert.equal(peers(tips.find(t=>t.record.name==='Earth-800')).length,32)
+})
+
+import {indexSeries} from './src/atlasIndex.js'
+test('series paths match every other issue in each series, including long lists',()=>{
+ const data=readFileSync(new URL('./src/universes.txt',import.meta.url),'utf8')
+ const tips=Array.from(data.matchAll(/^Universe: (.*)\r?\nFirst Appearance: (.*)$/gm),([,name,first])=>({
+   record:{name,first,series:first.match(/^(.+?) #(\d+[A-Za-z]?)$/)?.[1]}
+ }))
+ const peers=indexSeries(tips)
+ let linked=0
+ for(const tip of tips){
+   const {series,first}=tip.record
+   const expected=series?tips.filter(t=>t.record.series===series&&t.record.first!==first):[]
+   assert.deepEqual(peers(tip),expected)
+   if(expected.length)linked++
+ }
+ assert.ok(linked>=2221)
+})
+
+import {indexIssues} from './src/atlasIndex.js'
+test('issue links include every other universe in the exact comic issue',()=>{
+ const data=readFileSync(new URL('./src/universes.txt',import.meta.url),'utf8')
+ const tips=Array.from(data.matchAll(/^Universe: (.*)\r?\nFirst Appearance: (.*)$/gm),([,name,first])=>({
+   record:{name,first,series:first.match(/^(.+?) #(\d+[A-Za-z]?)$/)?.[1]}
+ }))
+ const peers=indexIssues(tips)
+ let linked=0
+ for(const tip of tips){
+   const expected=tip.record.series?tips.filter(t=>t!==tip&&t.record.first===tip.record.first):[]
+   assert.deepEqual(peers(tip),expected)
+   if(expected.length)linked++
+ }
+ assert.equal(linked,1905)
+ assert.equal(peers(tips.find(t=>t.record.name==='Earth-8234')).length,82)
+})
+
+import {markConnections} from './src/atlasIndex.js'
+test('marker buffer resets stale links and respects overlapping connection types',()=>{
+ const data=new Uint8Array(5).fill(4)
+ const tips=Array.from(data,(_,slot)=>({slot}))
+ markConnections(data,tips.slice(0,4),tips.slice(1,4),[tips[2]],[tips[3]])
+ assert.deepEqual([...data],[1,2,3,4,0])
+ markConnections(data,[],[],[],[])
+ assert.ok(data.every(x=>!x))
+})

@@ -10,7 +10,7 @@
   position:fixed;inset:0;z-index:-1;pointer-events:none;
   background:rgba(0,7,19,.86)
 }
-body:has(.calibration) :is(#atlas,nav,#card,#stars,#profile){visibility:hidden}
+body:has(.calibration) :is(#atlas,nav,#card,#stars,.connectedStar,#profile){visibility:hidden}
 .eyeTarget,#gazeCursor{
   position:fixed;pointer-events:none;border-radius:50%;transform:translate(-50%,-50%);
 }

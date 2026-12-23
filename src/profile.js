@@ -77,8 +77,10 @@ export function setProfile(open){
 export function frameProfile(camera,framing=0){
   if(profile.hidden){
     // On a phone keep the branch in the open space above the details sheet.
-    if(framing&&innerWidth<=910){
-      camera.setViewOffset(innerWidth,innerHeight,0,innerHeight*.25*framing,innerWidth,innerHeight)
+    if(framing){
+      const dx=innerWidth>910?-Math.min(200,innerWidth*.18)*framing:0
+      const dy=innerWidth<=910?innerHeight*.225*framing:0
+      camera.setViewOffset(innerWidth,innerHeight,dx,dy,innerWidth,innerHeight)
     }else if(camera.view?.enabled)camera.clearViewOffset()
     return
   }

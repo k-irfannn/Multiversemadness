@@ -1,5 +1,6 @@
 import {createDwell,gazeTarget,indexGazeTargets} from './gaze.js'
-import {layoutKey,searchTips} from './atlasIndex.js'
+import {buildLore} from './lore.js'
+import {layoutKey,searchTips,indexProductions,indexSeries,indexIssues,markConnections} from './atlasIndex.js'
 import layout from './atlasLayout.json'
 import {swayRate} from './motion.js'
 import * as T from 'three'
@@ -34,14 +35,84 @@ function distribute(buds){
   return tips
 }
 
-export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentGLSL,visit,restore,overviewPath,highlight}){
+export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentGLSL,visit,restore,overviewPath,showLinks,highlight}){
   const tips=distribute(buds)
+  const lore=buildLore(tips)
+  const productionPeers=indexProductions(tips)
+  const seriesPeers=indexSeries(tips)
+  const issuePeers=indexIssues(tips)
+  const pageSize=5
+  let linked=[],production=[],sameSeries=[],sameIssue=[]
+  function showLore(tip,page=0){
+    const edges=lore.get(tip)
+    const start=page*pageSize
+    const visible=edges.slice(start,start+pageSize)
+    production=productionPeers(tip)
+    sameSeries=seriesPeers(tip)
+    sameIssue=issuePeers(tip)
+    const routes={
+      lore:edges.map(edge=>edge.tip.route),
+      issue:sameIssue.map(t=>t.route),
+      series:sameSeries.map(t=>t.route),
+      production:production.map(t=>t.route)
+    }
+    linked=[...new Set([...visible.map(edge=>edge.tip),...production,...sameIssue,...sameSeries])]
+    markConnections(links.array,linked,sameSeries,sameIssue,production)
+    links.needsUpdate=true
+    emphasized=null
+    const box=el('lore')
+    box.replaceChildren()
+    function add(parent,tag,text){
+      const element=document.createElement(tag)
+      element.textContent=text
+      parent.append(element)
+      return element
+    }
+    if(!edges.length){
+      if(!production.length&&!sameSeries.length&&!sameIssue.length)add(box,'span','This universe has no documented connections in the atlas.')
+      return routes
+    }
+    const heading=add(box,'header','')
+    add(heading,'small','Lore connections · '+edges.length)
+    if(edges.length>pageSize){
+      const pages=Math.ceil(edges.length/pageSize)
+      for(const [symbol,delta,label] of [['‹',-1,'Previous connections'],['›',1,'Next connections']]){
+        if(delta===1)add(heading,'span',(page+1)+' / '+pages)
+        const button=add(heading,'button',symbol)
+        button.setAttribute('aria-label',label)
+        button.onclick=()=>{
+          const routes=showLore(tip,(page+delta+pages)%pages)
+          showLinks(tip,routes)
+          ring()
+          box.querySelector('[aria-label="'+label+'"]').focus({preventScroll:true})
+        }
+      }
+    }
+    for(const {tip:other,type,reason,source,url} of visible){
+      const item=add(box,'div','')
+      const button=add(item,'button',other.record.name.replace(/^(Earth-\d+)(?=[A-Z][a-z]|MC2)/,'$1 · '))
+      button.onclick=()=>focus(other)
+      bindPreview(button,other)
+      const details=add(item,'details','')
+      add(details,'summary',type)
+      add(details,'div',reason)
+      if(url){
+        const link=add(details,'a',source+' ↗')
+        link.href=url
+        link.target='_blank'
+        link.rel='noopener noreferrer'
+      }else add(details,'span',source)
+    }
+    // Pagination limits the card rows, not the illuminated routes.
+    return routes
+  }
   // Resolve the fixed spatial phases once. Per-frame picking now needs only
   // four trigonometric calls for the entire canopy.
   const {sin,cos}=Math
   const waves=new Float32Array(tips.length*8)
   tips.forEach((tip,i)=>{
     const {x,y,z}=tip.p,lift=T.MathUtils.smoothstep(y,1.1,7.6)
+    tip.slot=i
     let k=tip.wave=i*8
     for(const [a,r] of [[-.85*y+.71*z,.104],[x*1.9,.036],[x*1.36-z,.049],[-1.06*y+.53*x,.091]]){
       waves[k++]=lift*r*cos(a)
@@ -51,12 +122,27 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
   let s1=0,c1=1,s2=0,c2=1
   const el=id=>document.getElementById(id)
   const overlay=el('stars')
+  // One focus indicator, independent of how many stars are lit.
+  const preview=document.createElement('div')
+  preview.className='connectedStar'
+  preview.hidden=true
+  overlay.after(preview)
+  let emphasized=null
+  function bindPreview(button,tip){
+    button.onpointerenter=button.onfocus=()=>{emphasized=tip;ring()}
+    button.onpointerleave=button.onblur=()=>{
+      if(emphasized===tip){emphasized=null;ring()}
+    }
+  }
   const finder=el('finder'),results=el('results'),card=el('card')
   finder.placeholder='Universe, title or actor'
   let pinned=null,hover=null,down=null,enabled=false
   // All universe markers share one GPU draw. Only project positions on the
   // CPU when picking, or when a single highlighted star needs its ring.
   const layer=new T.Scene(),geo=new T.BufferGeometry()
+  const links=new T.Uint8BufferAttribute(new Uint8Array(tips.length),1)
+  links.setUsage(T.DynamicDrawUsage)
+  geo.setAttribute('linkKind',links)
   geo.setAttribute('position',new T.Float32BufferAttribute(tips.flatMap(t=>t.p.toArray()),3))
   geo.setAttribute('birth',new T.Float32BufferAttribute(tips.map(t=>t.birth),1))
   const material=new T.ShaderMaterial({
@@ -64,17 +150,27 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
     uniforms:{age,time:clock,base:{value:4},ratio:{value:1},gain:{value:1}},
     vertexShader:currentGLSL+`
       uniform float age,time,base,ratio,gain;
-      attribute float birth;
-      varying float strength;
+      attribute float birth,linkKind;
+      varying float strength,kind;
       void main(){
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position+branchOffset(position,time),1.);
         gl_PointSize=ratio*clamp(base+570.*(1.-gl_Position.z/gl_Position.w),3.2,14.);
+        kind=linkKind;
+        if(kind>0.)gl_PointSize=ratio*(kind==1.||kind==4.?24.:18.);
         strength=step(birth,age)*gain*(.64+.34*sin(time*6.2831853/2.6+position.x*3.+position.z));
       }`,
     fragmentShader:`
-      varying float strength;
+      varying float strength,kind;
       void main(){
         float r=length(gl_PointCoord-.5)*2.;
+        if(kind>0.){
+          vec3 ink=kind==1.?vec3(.12,.94,1.):kind==2.?vec3(.16,.43,1.):
+                   kind==3.?vec3(.06,1.,.39):vec3(1.,.69,.22);
+          float core=1.-smoothstep(.07,.24,r);
+          float halo=.58*exp(-5.*r*r)+.53*(1.-smoothstep(.24,.42,r));
+          gl_FragColor=vec4(ink*halo+vec3(core),kind==4. ? .7 : .6);
+          return;
+        }
         vec3 c=mix(vec3(.13,.64,1.),vec3(1.),1.-smoothstep(.13,.36,r));
         gl_FragColor=vec4(c,strength*(1.-smoothstep(.19,.65,r)));
       }`
@@ -96,6 +192,9 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
     tip.visible=true
   }
   function ring(){
+    if(emphasized)project(emphasized)
+    if(preview.hidden===!!emphasized?.visible)preview.hidden=!emphasized?.visible
+    if(emphasized?.visible)preview.style.transform='translate('+emphasized.x+'px,'+emphasized.y+'px)'
     const active=pinned||hover
     if(active)project(active)
     if(overlay.hidden===!!active?.visible)overlay.hidden=!active?.visible
@@ -115,7 +214,7 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
     stars.matrixWorldNeedsUpdate=true
     material.uniforms.ratio.value=renderer.getPixelRatio()
     material.uniforms.base.value=innerWidth<720?2.7:4.3
-    material.uniforms.gain.value=(detail?.43:innerWidth<720?.61:.94)*(1-.48*highlight.value)
+    material.uniforms.gain.value=(detail?.43:innerWidth<720?.61:.94)*(1-.64*highlight.value)
     const auto=renderer.autoClear
     renderer.autoClear=false
     renderer.render(layer,camera)
@@ -123,6 +222,16 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
   }
   function nearest(x,y,r){
     let best=null,distance=r*r
+    // A lit endpoint takes priority over tiny unlit stars behind it.
+    if(pinned){
+      for(const tip of linked){
+        project(tip)
+        if(!tip.visible)continue
+        const d=(tip.x-x)**2+(tip.y-y)**2
+        if(d<distance){best=tip;distance=d}
+      }
+      if(best)return best
+    }
     for(const tip of tips){
       project(tip)
       if(!tip.visible)continue
@@ -132,6 +241,12 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
     return best
   }
   function display(tip,pin){
+    if(!pin&&pinned){
+      emphasized=null
+      linked=[]
+      links.array.fill(0)
+      links.needsUpdate=true
+    }
     hover=pin?null:tip
     pinned=pin?tip:null
     card.classList.remove('pathView')
@@ -139,7 +254,7 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
     card.classList.toggle('pinned',!!pinned)
     card.style.left=card.style.top=''
     el('extra').replaceChildren()
-    if(pin)renderAppearance(el('extra'),tip,tips,focus)
+    if(pin)renderAppearance(el('extra'),tip,tips,focus,production,sameSeries,sameIssue,bindPreview)
     if(tip){
       const {name,first,details}=tip.record
       card.querySelector('h2').textContent=name
@@ -169,7 +284,7 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
     if(!pinned&&tip!==hover)display(tip,false)
   }
   canvas.addEventListener('pointermove',e=>{
-    if(!enabled||e.buttons||e.pointerType==='touch')return
+    if(!enabled||pinned||e.buttons||e.pointerType==='touch')return
     pending=e
     if(!hoverFrame)hoverFrame=requestAnimationFrame(pickHover)
   })
@@ -191,10 +306,11 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
   let showingPath=false
   function focus(tip,direct=false){
     results.hidden=true;finder.value='';finder.blur()
+    const routes=showLore(tip)
     display(tip,true)
-    showingPath=false
-    el('visit').textContent='Show full path'
-    visit(tip,direct)
+    showingPath=true
+    el('visit').textContent='Zoom to branch'
+    visit(tip,direct,routes)
   }
   let matches=[]
   function search(){
@@ -234,7 +350,13 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
   el('dismiss').onclick=dismiss
   el('visit').onclick=()=>{
     if(!pinned)return
-    if(showingPath){focus(pinned);return}
+    if(showingPath){
+      showingPath=false
+      card.classList.remove('pathView')
+      el('visit').textContent='Show full path'
+      visit(pinned,true)
+      return
+    }
     showingPath=true
     card.classList.add('pathView')
     card.scrollTop=0

@@ -119,12 +119,13 @@ function growingMaterial(){
        totalEmissiveRadiance+=vec3(.002,.38,.24)*(lit+.04*thread)*exp(-abs(h)*.53);
     `)
     shader.uniforms.highlight=highlight
-    shader.fragmentShader='uniform float highlight; varying float vPath;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+    shader.fragmentShader='uniform float highlight; varying float vPath,vComic;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
       float pathLight=vPath*highlight;
-      outgoingLight*=1.-.43*highlight;
-      vec3 amber=(vec3(1.12,.41,.036)*(.16+.84*grain.r)+vec3(.54,.21,.012)*edge)
-        *mix(.34,1.,smoothstep(1.2,4.4,h));
-      outgoingLight=mix(outgoingLight,amber,pathLight*.99);
+      outgoingLight*=1.-.28*highlight;
+      vec3 tint=mix(vec3(.02,.55,.68),vec3(.95,.42,.06),smoothstep(.61,.69,vPath));
+      tint=mix(tint,vec3(.015,.14,1.),max(vComic,0.));
+      tint=mix(tint,vec3(.035,1.,.14),max(-vComic,0.));
+      outgoingLight+=tint*pathLight*(.036+.33*grain.r+.18*edge)*mix(.17,1.,smoothstep(.5,4.6,h));
       #include <opaque_fragment>
     `)
     shader.uniforms.cutaway=cutaway
@@ -134,10 +135,10 @@ function growingMaterial(){
       if(cutaway>0. && gl_FragCoord.w>1./cutaway) discard;
     `)
     shader.uniforms.age=age;shader.uniforms.time=clock
-    shader.vertexShader=currentGLSL+`attribute float pathMask; varying float vPath; varying vec3 organic; varying vec2 grainUV; uniform float age,time; attribute vec3 axis; attribute vec2 dates;\n`+shader.vertexShader.replace('#include <begin_vertex>',`
+    shader.vertexShader=currentGLSL+`attribute float pathMask,comicMask; varying float vPath,vComic; varying vec3 organic; varying vec2 grainUV; uniform float age,time; attribute vec3 axis; attribute vec2 dates;\n`+shader.vertexShader.replace('#include <begin_vertex>',`
       float maturity=smoothstep(0.,1.,(age-dates.x)/1.35);
       if(dates.y>0.) maturity*=1.-smoothstep(dates.y,dates.y+1.5,age);
-      vPath=pathMask;grainUV=uv;organic=position;
+      vPath=pathMask;vComic=comicMask;grainUV=uv;organic=position;
       maturity*=.105+.895*smoothstep(3.7,11.,age);
       vec3 transformed=axis+(position-axis)*maturity;
       transformed+=branchOffset(axis,time);
@@ -495,9 +496,9 @@ function startTrip(){
   trip=reduced?null:{angle,elevation,zoom,offset:offset.clone(),framing}
   invalidate()
 }
-function visit(tip,direct){
+function visit(tip,direct,connections){
   const {p,route}=tip
-  path.select(route)
+  path.select(route,connections?.lore,connections?.production,connections?.series,connections?.issue)
   if(!bookmark){
     bookmark={angle,elevation,zoom,offset:offset.clone(),manual,
       aim:cursorAim.clone(),manualStartRadius,manualClip}
@@ -513,6 +514,12 @@ function visit(tip,direct){
     }
   }
   startTrip()
+  if(connections){
+    destination=null
+    age.value=16;direction=1
+    frameNetwork()
+    return
+  }
   destination=p.clone().multiply(V(fullWidth,fullHeight,fullWidth))
   const distance=clamp(camera.position.distanceTo(destination)*.55,.85,5)
   // A visible star already has a good viewing direction. Keep it instead
@@ -535,21 +542,29 @@ function restore(){
   manualStartRadius=saved.manualStartRadius
   manualClip=saved.manualClip
 }
+function networkRadius(){
+  // Keep the lit crown in the area beside the card.
+  const available=innerWidth>910?innerWidth-400:innerWidth
+  const halfAngle=Math.atan(Math.tan(camera.fov*Math.PI/360)*available/innerHeight)
+  return Math.max(innerWidth>910?31:55,11.6/Math.sin(halfAngle))
+}
+function frameNetwork(){
+  const radius=networkRadius()
+  setView(angle,.12,radius/viewDistance(16,innerWidth/innerHeight))
+}
 function overviewPath(){
   startTrip()
-  // View the selected limb from the side so the crown does not hide its length.
-  const side=Math.atan2(destination.x,destination.z)-1.04
   destination=null
-  setView(side,.12,1)
+  frameNetwork()
 }
-const atlas=createAtlas({buds,canvas,tree,camera,age,clock,renderer,currentGLSL,visit,restore,overviewPath,highlight})
+const atlas=createAtlas({buds,canvas,tree,camera,age,clock,renderer,currentGLSL,visit,restore,overviewPath,showLinks:(tip,routes)=>{path.select(tip.route,routes.lore,routes.production,routes.series,routes.issue);invalidate()},highlight})
 function leaveBranch(){
   if(destination||manual||trip)fly()
   trip=bookmark=null
   manual=false;setProfile(false);destination=null;atlas.clear()
 }
 const clamp=T.MathUtils.clamp
-function viewDistance(t){return (2.55+27.7*smooth(t,1.3,12.5))*max(1,1.17/camera.aspect)}
+function viewDistance(t,aspect=camera.aspect){return (2.55+27.7*smooth(t,1.3,12.5))*max(1,1.17/aspect)}
 function paint(){
   const t=age.value
   const height=.22+(fullHeight-.22)*smooth(t,.8,12)
@@ -581,7 +596,7 @@ function paint(){
   const a=angle-pan*.016,e=clamp(elevation+tilt*.008,-.03,1.43)
   camera.position.set(look.x+radius*sin(a)*cos(e),manual?look.y+radius*sin(e):max(.24,look.y+radius*sin(e)),look.z+radius*cos(a)*cos(e))
   camera.position.add(offset)
-  const targetFraming=destination?1:bookmark?.38:0
+  const targetFraming=bookmark?1:0
   framing=trip?T.MathUtils.lerp(trip.framing,targetFraming,smooth(flight,0,1)):targetFraming
   frameProfile(camera,framing)
   camera.lookAt(offset.x+look.x,look.y+offset.y,look.z+offset.z)
@@ -611,7 +626,8 @@ function paint(){
   seedLight.intensity=.16+5.1*smooth(t,7,12)*(1-dim)
   echoLight.position.set(-.65,.8*height,-1.38)
   echoLight.intensity=seedLight.intensity*.9
-  bloom.strength=.99-.57*max(weight,nearDetail.value,.51*highlight.value)
+  scene.fog.density=.012*min(1,34/radius)
+  bloom.strength=.99-.57*max(weight,nearDetail.value,.85*highlight.value)
   path.draw(innerWidth,innerHeight)
   composer.render()
   atlas.draw(manual||!!destination||zoom>.216,weight>.5||manual&&radius<8)
