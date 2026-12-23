@@ -32,6 +32,15 @@ test('glow follows the common fork, switches strength and clears unrelated limbs
   wood.setAttribute('axis',new T.Float32BufferAttribute(points,3))
   const path=createPath(tree,wood,{value:0},'',{value:1})
   const mask=wood.getAttribute('pathMask')
+  // Earth-72223: the final two peers share a limb and the last forks earlier.
+  // Stopping the mask walk at that fork must not move the ribbon origin.
+  path.select(other,[],[],[two,one])
+  const ribbon=tree.children[0].geometry.attributes
+  const at=(i,x,y)=>ribbon.position.getX(i)===x&&ribbon.position.getY(i)===y
+  assert.ok(at(0,0,0),'the glow starts at the trunk')
+  for(const [x,y,strength] of [[-2,7,1],[1,5,.6],[3,5,.6]]){
+    assert.ok(ribbon.strength.array.some((s,i)=>at(i,x,y)&&s===Math.fround(strength)))
+  }
   path.select(one,[two])
   assert.equal(mask.getX(one.first+4),1)
   assert.equal(mask.getX(two.first+4),.6)

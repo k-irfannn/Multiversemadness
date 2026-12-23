@@ -107,7 +107,9 @@ export function createPath(tree,wood,clock,currentGLSL,highlight){
     // A lore link can share any number of limbs with another link. Collect
     // only the edges in use, with the selected child first on every limb.
     const branches=new Map()
+    // Shared mask walks can stop at a fork. Always trace from the actual trunk.
     let root=node
+    while(root.parent)root=root.parent
     for(const [tip,level] of priorities){
       // Merge shared prefixes before writing or uploading any bark attributes.
       let end=1
@@ -122,7 +124,6 @@ export function createPath(tree,wood,clock,currentGLSL,highlight){
         const parent=part.parent
         if(!branches.has(parent))branches.set(parent,new Set())
         branches.get(parent).add(part)
-        root=parent
       }
     }
     const all=[]
