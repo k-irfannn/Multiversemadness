@@ -11,12 +11,28 @@ export function layoutKey(buds){
   return key>>>0
 }
 
+// Keep catalog names stable for lore and cast lookups.
+export function universeIdentity(name){
+  if(name==='Earth-199999')return {
+    label:'Earth-616 (MCU) / Earth-199999',aliases:['earth-616','earth-616 (mcu)','mcu']
+  }
+  if(name==='Earth-616Prime Marvel Universe')return {
+    label:'Earth-616 (Comics) · Prime Marvel Universe',aliases:['earth-616','earth-616 (comics)']
+  }
+  return {label:name}
+}
+
 // Stable by field priority without sorting thousands of partial matches.
 export function searchTips(tips,term){
   if(!term)return tips
   const buckets=[]
   for(const tip of tips){
-    const fields=tip.record.fields
+    const {fields,label,aliases}=tip.record
+    if(aliases&&label.toLowerCase().includes(term)){
+      const rank=aliases.includes(term)||label.toLowerCase()===term?0:1
+      ;(buckets[rank]??=[]).push(tip)
+      continue
+    }
     for(let i=0;i<fields.length;i++){
       if(!fields[i].includes(term))continue
       const rank=fields[0]===term?0:i+1

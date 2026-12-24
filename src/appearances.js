@@ -1,3 +1,4 @@
+import {universeIdentity} from './atlasIndex.js'
 import {openPerformer} from './performer.js'
 import {artwork,portrait} from './gallery.js'
 import productions from './screen.json'
@@ -14,7 +15,7 @@ export function recordFor(name,first,details){
   const show=match?.first===first?match:null
   const issue=first.match(/^(.+?) #(\d+[A-Za-z]?)$/)
   const keywords=show?[show.year,show.format,'on screen',...Object.entries(show.cast).flat()]:[]
-  return {name,first,details,show,series:issue?.[1],fields:[name,first,...keywords,details].map(value=>String(value).toLowerCase())}
+  return {name,...universeIdentity(name),first,details,show,series:issue?.[1],fields:[name,first,...keywords,details].map(value=>String(value).toLowerCase())}
 }
 
 function append(parent,tag,text){
@@ -52,7 +53,7 @@ export function renderAppearance(panel,current,tips,select,production,sameSeries
     const strip=append(panel,'div','')
     strip.className='connections '+kind
     for(const tip of items){
-      const button=append(strip,'button',tip.record.name)
+      const button=append(strip,'button',tip.record.label)
       button.title=tip.record.first+' · '+tip.record.details
       bindPreview(button,tip)
       button.onclick=()=>select(tip)

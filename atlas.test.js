@@ -93,3 +93,18 @@ test('marker buffer resets stale links and respects overlapping connection types
  markConnections(data,[],[],[],[])
  assert.ok(data.every(x=>!x))
 })
+
+import {universeIdentity} from './src/atlasIndex.js'
+test('Earth-616 search distinguishes comics and MCU while retaining both catalog IDs',()=>{
+ const tips=['Earth-6160Ultimate Universe','Earth-616Prime Marvel Universe','Earth-199999'].map(name=>({
+   record:{...universeIdentity(name),fields:[name.toLowerCase()]}
+ }))
+ const [,comic,mcu]=tips
+ assert.equal(mcu.record.label,'Earth-616 (MCU) / Earth-199999')
+ assert.equal(comic.record.label,'Earth-616 (Comics) · Prime Marvel Universe')
+ assert.deepEqual(searchTips(tips,'earth-616').slice(0,2),[comic,mcu])
+ for(const term of ['earth-199999','earth-616 (mcu)','mcu',mcu.record.label.toLowerCase()]){
+   assert.deepEqual(searchTips(tips,term),[mcu])
+ }
+ assert.deepEqual(searchTips(tips,'earth-616prime'),[comic])
+})

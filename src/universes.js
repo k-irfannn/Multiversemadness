@@ -90,7 +90,7 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
     }
     for(const {tip:other,type,reason,source,url} of visible){
       const item=add(box,'div','')
-      const button=add(item,'button',other.record.name.replace(/^(Earth-\d+)(?=[A-Z][a-z]|MC2)/,'$1 · '))
+      const button=add(item,'button',other.record.label.replace(/^(Earth-\d+)(?=[A-Z][a-z]|MC2)/,'$1 · '))
       button.onclick=()=>focus(other)
       bindPreview(button,other)
       const details=add(item,'details','')
@@ -256,8 +256,8 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
     el('extra').replaceChildren()
     if(pin)renderAppearance(el('extra'),tip,tips,focus,production,sameSeries,sameIssue,bindPreview)
     if(tip){
-      const {name,first,details}=tip.record
-      card.querySelector('h2').textContent=name
+      const {label,first,details}=tip.record
+      card.querySelector('h2').textContent=label
       el('first').textContent=first
       card.querySelector('p').textContent=details
       card.scrollTop=0
@@ -322,7 +322,7 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
     function page(){
       for(const tip of matches.slice(count,count+50)){
         const button=document.createElement('button')
-        button.textContent=tip.record.name;button.onclick=()=>focus(tip)
+        button.textContent=tip.record.label;button.onclick=()=>focus(tip)
         if(term&&tip.record.show){
           const subtitle=document.createElement('span')
           subtitle.textContent=tip.record.first+' · '+tip.record.show.year

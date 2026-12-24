@@ -92,7 +92,7 @@ export function openPerformer(actor,current,tips,select){
   dialog.replaceChildren()
   const wrap=add(dialog,'div','','actorWrap')
   const header=add(wrap,'header')
-  const back=add(header,'button','‹  '+current.record.name)
+  const back=add(header,'button','‹  '+current.record.label)
   back.onclick=()=>dialog.close()
   const close=add(header,'button','×')
   close.setAttribute('aria-label','Close cast profile')
@@ -116,7 +116,7 @@ export function openPerformer(actor,current,tips,select){
   const jumps=add(left,'div','','actorJumps')
   function jump(parent,tip){
     const btn=add(parent,'button')
-    add(btn,'span',tip.record.name)
+    add(btn,'span',tip.record.label)
     btn.onclick=()=>{dialog.close();select(tip)}
     return btn
   }
