@@ -22,7 +22,9 @@ renderer.shadowMap.autoUpdate=false
 renderer.shadowMap.type=T.PCFSoftShadowMap
 const field=forestTexture()
 field.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy())
-const surfaces=loadSurfaces(renderer,()=>{shadowAge=-1;invalidate()})
+// Only scene textures participate. Posters and webcam models load on demand.
+const textures=new T.TextureLoader(new T.LoadingManager(prepare))
+const surfaces=loadSurfaces(renderer,textures)
 const {bark,moss}=surfaces
 const V=(...args)=>new T.Vector3(...args),up=V(0,1,0)
 const {sin,cos,PI,pow,max,min}=Math, tau=PI*2
@@ -409,14 +411,14 @@ for(const {fine,coarse,bounds,birth,limbs} of clusters.values()){
 clusters.clear()
 uvs.length=0
 const eye=V(),offset=V(),lookPoint=V()
-const loki=buildThrone(()=>invalidate(),surfaces.rock)
+const loki=buildThrone(textures,surfaces.rock)
 tree.add(loki)
 loki.position.set(0,seatY,seatZ)
 const keyLight=new T.PointLight(0xffe1b3,0,2.15)
 scene.add(keyLight)
 
 
-const panorama=new T.TextureLoader().load(new URL('./nebula.png',import.meta.url).href,()=>{
+const panorama=textures.load(new URL('./nebula.png',import.meta.url).href,()=>{
   // Convolve the same sky seen above the lake once, for glossy surfaces
   // and diffuse fill in the sheltered parts of the tree.
   const probe=new T.Scene()
@@ -624,14 +626,15 @@ function restore(){
   manualClip=saved.manualClip
 }
 function networkRadius(){
-  // Keep the lit crown in the area beside the card.
-  const available=innerWidth>910?innerWidth-400:innerWidth
-  const halfAngle=Math.atan(Math.tan(camera.fov*Math.PI/360)*available/innerHeight)
-  return Math.max(innerWidth>910?34:56,14.2/Math.sin(halfAngle))
+  // Use dimensions from resize throughout the flight. Reading innerWidth
+  // just after populating a large card forces synchronous layout on mobile.
+  const available=bufferWidth>910?bufferWidth-400:bufferWidth
+  const halfAngle=Math.atan(Math.tan(camera.fov*Math.PI/360)*available/bufferHeight)
+  return Math.max(bufferWidth>910?34:56,14.2/Math.sin(halfAngle))
 }
 function frameNetwork(){
   const radius=networkRadius()
-  setView(angle,.12,radius/viewDistance(16,innerWidth/innerHeight))
+  setView(angle,.12,radius/viewDistance(16,bufferWidth/bufferHeight))
 }
 function overviewPath(){
   startTrip()
@@ -680,7 +683,7 @@ function paint(){
   camera.position.add(offset)
   const targetFraming=bookmark?1:0
   framing=trip?T.MathUtils.lerp(trip.framing,targetFraming,smooth(flight,0,1)):targetFraming
-  frameProfile(camera,framing)
+  frameProfile(camera,framing,bufferWidth,bufferHeight)
   camera.lookAt(offset.x+look.x,look.y+offset.y,look.z+offset.z)
   // Leave the near roots intact from the open side of the throne.
   // Only cut into the trunk when orbiting behind it or visiting a tip.
@@ -715,7 +718,7 @@ function paint(){
   water.visible=camera.position.y>.02
   grade(a,e,radius,reduced||!!window.treeInput?.gaze.enabled)
   bloom.strength=max(.19,.24+.59*smooth(t,3.,10.)-.42*max(weight,nearDetail.value,.85*highlight.value))
-  path.draw(innerWidth,innerHeight)
+  path.draw(bufferWidth,bufferHeight)
   composer.render()
   atlas.draw(manual||!!destination||zoom>.216,weight>.5||manual&&radius<8)
 }
@@ -901,4 +904,38 @@ document.querySelector('#portrait').onclick=()=>{
 function replay(){if(window.treeInput?.gaze.enabled)return;leaveBranch();flight=1;setView(.13,.12,1);zoom=1;direction=1;age.value=0;paused=false;invalidate()}
 addEventListener('keydown',e=>{if(e.target.id!=='finder'&&e.target.id!=='chapter'&&e.key.toLowerCase()==='r')replay()})
 
-invalidate();requestAnimationFrame(frame)
+// Upload the full-resolution maps and compile the reflection, shadow,
+// foliage, throne, star and ribbon variants before advancing the clock.
+function prepare(){
+  const initial=age.value
+  age.value=13.9 // individual branch cells and grown foliage
+  paint()
+  age.value=16 // merged crown and selected path
+  // Exercise shared forks too, so the first dense selection does not pay
+  // the cold cost of tracing many paths during a touch event.
+  const peers=[]
+  for(let i=1;i<buds.length;i+=Math.ceil(buds.length/128))peers.push(buds[i].route)
+  path.prime(buds[0].route,paint,peers)
+  age.value=initial
+  // Reduced motion opens at the same pose, so discard the warm-up reflection.
+  water.invalidateReflection()
+  shadowAge=-1
+  paint()
+  // Poll without blocking the browser while the GPU finishes the warm-up.
+  const gl=renderer.getContext()
+  const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0)
+  gl.flush()
+  function reveal(now){
+    if(fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED){
+      requestAnimationFrame(reveal)
+      return
+    }
+    if(fence)gl.deleteSync(fence)
+    document.getElementById('preparing').remove()
+    document.querySelector('main').inert=false
+    last=now
+    invalidate()
+    requestAnimationFrame(frame)
+  }
+  requestAnimationFrame(reveal)
+}

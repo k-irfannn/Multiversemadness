@@ -74,18 +74,18 @@ export function setProfile(open){
   document.getElementById('throne').setAttribute('aria-expanded',String(open))
   if(open){story.scrollTop=0;chapter.selectedIndex=0;story.focus({preventScroll:true})}
 }
-export function frameProfile(camera,framing=0){
+export function frameProfile(camera,framing,width,height){
   if(profile.hidden){
     // On a phone keep the branch in the open space above the details sheet.
     if(framing){
-      const dx=innerWidth>910?-Math.min(200,innerWidth*.18)*framing:0
-      const dy=innerWidth<=910?innerHeight*.225*framing:0
-      camera.setViewOffset(innerWidth,innerHeight,dx,dy,innerWidth,innerHeight)
+      const dx=width>910?-Math.min(200,width*.18)*framing:0
+      const dy=width<=910?height*.225*framing:0
+      camera.setViewOffset(width,height,dx,dy,width,height)
     }else if(camera.view?.enabled)camera.clearViewOffset()
     return
   }
   const mobile=matchMedia('(max-width: 800px)').matches
   const dx=mobile?0:(profile.offsetWidth+16)/2
   const dy=mobile?(profile.offsetHeight+40)/2:0
-  camera.setViewOffset(innerWidth,innerHeight,dx,dy,innerWidth,innerHeight)
+  camera.setViewOffset(width,height,dx,dy,width,height)
 }

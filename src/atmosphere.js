@@ -56,6 +56,7 @@ export function landscape(scene,field,clock){
   const frustum=new T.Frustum(),viewProjection=new T.Matrix4()
   const renderMirror=lake.onBeforeRender
   let last=-Infinity
+  lake.invalidateReflection=()=>{last=-Infinity}
   const pose=new T.Matrix4(),projection=new T.Matrix4()
   lake.onBeforeRender=function(renderer,world,camera,...rest){
     if(camera.position.y<=lake.position.y)return

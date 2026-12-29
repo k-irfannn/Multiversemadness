@@ -3,7 +3,7 @@ import * as T from 'three'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 // Local units put the soles at zero and the hands at .78.
-export function buildThrone(redraw,stone){
+export function buildThrone(loader,stone){
   const group=new T.Group()
   const V=(...p)=>new T.Vector3(...p)
   const {cos,sin,PI}=Math
@@ -146,7 +146,7 @@ export function buildThrone(redraw,stone){
     }
   }
   // Fit the portrait to the brow, eye line, mouth and jaw of the sculpt.
-  const photo=new T.TextureLoader().load(new URL('./skin.png',import.meta.url).href,redraw)
+  const photo=loader.load(new URL('./skin.png',import.meta.url).href)
   photo.colorSpace=T.SRGBColorSpace
   const head=new T.SphereGeometry(1,192,144)
   const pos=head.attributes.position,uv=head.attributes.uv
@@ -213,7 +213,7 @@ export function buildThrone(redraw,stone){
   sweep(gold,[[0,.939,.104,.003],[0,.905,.119,.004],[0,.861,.134,.003],[0,.823,.137,.002]])
   oval(gold,0,.808,.139,.017,.024,.005)
   oval(jade,0,.81,.144,.011,.016,.004)
-  const silk=new T.TextureLoader().load(new URL('./brocade.png',import.meta.url).href,redraw)
+  const silk=loader.load(new URL('./brocade.png',import.meta.url).href)
   silk.wrapS=silk.wrapT=T.RepeatWrapping
   silk.anisotropy=8
   silk.colorSpace=T.SRGBColorSpace

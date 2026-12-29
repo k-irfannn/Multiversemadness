@@ -21,7 +21,15 @@ aside span{order:2;width:100%;text-align:center;padding:4px 8px;color:#abe7ef;te
 aside span:empty:before{content:'Camera off · Tracking stays on this device';color:#7193a8}
 @media(max-width:550px){aside button{font-size:11px;padding:7px 9px}aside span{font-size:11px}}
 </style>
-</head><body><div id="tracking"></div>
+<style>
+#preparing{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;background:radial-gradient(ellipse at center,#062328,#020812 65%);color:#b8f1df;font:13px system-ui,sans-serif;letter-spacing:.04em;z-index:20}
+#preparing::before{content:"";width:12px;height:12px;border-radius:50%;background:#baffdf;box-shadow:0 0 10px #50ffbb,0 0 36px 8px #00c59280}
+@media(prefers-reduced-motion:no-preference){
+ #preparing::before{animation:breathe 1.2s ease-in-out infinite alternate}
+ @keyframes breathe{from{opacity:.45;transform:scale(.75)}to{opacity:1;transform:scale(1.1)}}
+}
+</style>
+</head><body><div id="preparing" role="status">Preparing the multiverse…</div><main inert><div id="tracking"></div>
 <script type="module" src="/src/treeTracking.jsx"></script>
 <style>
 body{background:#020812;color:#c0ebff;font:13px system-ui,sans-serif}
@@ -44,7 +52,7 @@ nav button{padding:7px 14px}nav button:hover,nav button:focus-visible{color:#87f
 #extra .series{--accent:#89bcff}
 #extra small:is(.production,.issue,.series){color:var(--accent);display:flex;align-items:center;gap:8px}
 #extra small:is(.production,.issue,.series)::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 9px currentColor}
-#extra .connections{display:flex;gap:6px;flex-wrap:wrap;padding:3px 0}
+#extra .connections{content-visibility:auto;contain-intrinsic-height:auto 90px;display:flex;gap:6px;flex-wrap:wrap;padding:3px 0}
 #extra .connections button{margin:0;border-color:color-mix(in srgb,var(--accent) 30%,transparent);background:color-mix(in srgb,var(--accent) 6%,transparent);color:var(--accent)}
 #extra .connections button:is(:hover,:focus-visible){border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,transparent);color:white}
 @media(prefers-reduced-motion:no-preference){
@@ -144,5 +152,6 @@ nav button{padding:7px 14px}nav button:hover,nav button:focus-visible{color:#87f
 <select id="chapter" aria-label="Jump to section"></select></header>
 <div id="story" tabindex="0" aria-label="Loki profile content"></div>
 </section>
+</main>
 <script type="module" src="/src/oak.js"></script>
 </body></html>

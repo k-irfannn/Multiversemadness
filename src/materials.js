@@ -5,13 +5,12 @@ import * as T from 'three'
 export const brassReflectance=new T.Color(.910,.778,.423)
 export const goldReflectance=new T.Color(1.059,.773,.307)
 
-export function loadSurfaces(renderer,redraw){
-  const loader=new T.TextureLoader()
+export function loadSurfaces(renderer,loader){
   const anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy())
   const urls=import.meta.glob('./pbr/*.webp',{eager:true,query:'?url',import:'default'})
   function map(asset,layer){
     const url=urls[`./pbr/${asset}-${layer}.webp`]
-    const texture=loader.load(url,redraw)
+    const texture=loader.load(url)
     texture.colorSpace=layer==='color'?T.SRGBColorSpace:T.NoColorSpace
     texture.anisotropy=anisotropy
     if(asset!=='leaf')texture.wrapS=texture.wrapT=T.RepeatWrapping

@@ -69,6 +69,8 @@ export function portrait(parent,actor,thumbnail=false){
     if(entry){
       const img=new Image()
       img.alt=''
+      img.decoding='async'
+      img.loading='lazy'
       img.src=assets['./art/'+entry[0]]
       parent.append(img)
     }else{

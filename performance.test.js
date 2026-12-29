@@ -96,3 +96,26 @@ test('dense selections bound GPU writes and preserve pending clears across rapid
   assert.equal(pathMask.array[tips[2].first],255)
   assert.equal(pathMask.array[tips[1].first],0)
 })
+
+test('warming the glow shader leaves the tree unlit and the first selection functional',()=>{
+  const tree=new T.Group(),wood=new T.BufferGeometry(),highlight={value:0}
+  wood.setAttribute('axis',new T.Float32BufferAttribute([0,0,0,0,1,0,0,2,0],3))
+  const path=createPath(tree,wood,{value:0},'',highlight)
+  const trunk={first:0,count:2,sides:1}
+  const ribbon=tree.children[0]
+  path.prime(trunk,()=>{
+    path.draw(390,844)
+    assert.ok(ribbon.visible)
+    assert.ok(ribbon.geometry.index.count)
+    assert.equal(wood.attributes.pathMask.array[2],255)
+  })
+  assert.equal(highlight.value,0)
+  assert.ok(!ribbon.visible)
+  assert.ok(wood.attributes.pathMask.array.every(x=>x===0))
+  assert.ok(wood.attributes.comicMask.array.every(x=>x===0))
+  highlight.value=1
+  path.select(trunk)
+  path.draw(390,844)
+  assert.ok(ribbon.visible)
+  assert.equal(wood.attributes.pathMask.array[2],255)
+})

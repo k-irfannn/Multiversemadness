@@ -216,7 +216,7 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
     projected=false
     const phase=clock.value*swayRate
     s1=sin(phase);c1=cos(phase);s2=sin(2*phase);c2=cos(2*phase)
-    viewport.set(innerWidth,innerHeight)
+    renderer.getSize(viewport)
     enabled=show
     projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(tree.matrixWorld)
     ring()
@@ -224,8 +224,8 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
     stars.matrix.copy(tree.matrixWorld)
     stars.matrixWorldNeedsUpdate=true
     material.uniforms.ratio.value=renderer.getPixelRatio()
-    material.uniforms.base.value=innerWidth<720?2.7:4.3
-    material.uniforms.gain.value=(detail?.43:innerWidth<720?.55:.7)*(1-.64*highlight.value)
+    material.uniforms.base.value=viewport.x<720?2.7:4.3
+    material.uniforms.gain.value=(detail?.43:viewport.x<720?.55:.7)*(1-.64*highlight.value)
     const auto=renderer.autoClear
     renderer.autoClear=false
     renderer.render(layer,camera)
@@ -272,7 +272,6 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
       card.querySelector('h2').textContent=label
       el('first').textContent=first
       card.querySelector('p').textContent=details
-      card.scrollTop=0
       if(!pin){
         card.style.left=Math.max(10,tip.x+card.offsetWidth+25>innerWidth?tip.x-card.offsetWidth-16:tip.x+16)+'px'
         card.style.top=Math.max(8,Math.min(innerHeight-card.offsetHeight-10,tip.y-40))+'px'
@@ -284,7 +283,14 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
     if(pinned)restore()
     clear()
   }
-  function clear(){pending=null;display(null,false);results.hidden=true;finder.value='';canvas.style.cursor=''}
+  function clear(){
+    pending=null
+    if(pinned)card.scrollTop=0
+    display(null,false)
+    results.hidden=true
+    finder.value=''
+    canvas.style.cursor=''
+  }
   // Coalesce high-frequency mouse events into one atlas hit test per frame.
   let pending=null,hoverFrame=0
   function pickHover(){
@@ -317,6 +323,8 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
   })
   let showingPath=false
   function focus(tip,direct=false){
+    // Reset before replacing the card to avoid forcing full layout of the new cast and connections.
+    if(pinned)card.scrollTop=0
     pending=null
     canvas.style.cursor=''
     results.hidden=true;finder.value='';finder.blur()

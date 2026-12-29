@@ -235,5 +235,19 @@ export function createPath(tree,wood,clock,currentGLSL,highlight){
     const capacity=T.MathUtils.clamp(width/1050,.45,1)
     material.uniforms.density.value=T.MathUtils.smoothstep(routeCount,8*capacity,80*capacity)
   }
-  return {select,draw}
+  // Exercise the actual ribbon shader once, then clear both bark masks
+  // before the first visible frame. No universe is selected by this pass.
+  function prime(route,render,peers=[]){
+    select(route,peers)
+    highlight.value=1
+    try{render()}finally{
+      highlight.value=0
+      mark(0)
+      batchMasks()
+      spans=[]
+      active=null
+      ribbon.visible=false
+    }
+  }
+  return {select,draw,prime}
 }
