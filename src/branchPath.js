@@ -76,13 +76,28 @@ export function createPath(tree,wood,clock,currentGLSL,highlight){
   tree.add(ribbon)
   let spans=[],active=null,routeCount=0
 
+  // Dense paths can touch hundreds of scattered strips. Keep small edits
+  // sparse, then combine them into one contiguous upload per byte mask.
+  // Include pending writes from earlier selections in this same frame.
+  function batchMasks(){
+    if(mask.updateRanges.length<=32)return
+    let first=mask.count,end=0
+    for(const range of mask.updateRanges){
+      first=Math.min(first,range.start)
+      end=Math.max(end,range.start+range.count)
+    }
+    for(const attr of [mask,comicMask]){
+      attr.clearUpdateRanges()
+      attr.addUpdateRange(first,end-first)
+    }
+  }
   function mark(value,tint=0){
     for(const [first,sides,end] of spans){
       const count=sides*(end+1)
       mask.array.fill(value,first,first+count)
       comicMask.array.fill(tint*127,first,first+count)
-      comicMask.addUpdateRange(first,count)
       mask.addUpdateRange(first,count)
+      comicMask.addUpdateRange(first,count)
     }
     comicMask.needsUpdate=true
     mask.needsUpdate=true
@@ -133,6 +148,7 @@ export function createPath(tree,wood,clock,currentGLSL,highlight){
       all.push(...spans)
     }
     spans=all
+    batchMasks()
 
     // Keep separate strips in one draw call. Each side branch inherits the
     // pulse phase at its exact junction, including forks between bark rings.

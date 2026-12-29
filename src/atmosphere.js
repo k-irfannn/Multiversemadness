@@ -50,11 +50,17 @@ export function landscape(scene,field,clock){
       c+=vec3(1.,.76,.39)*(.046*pow(sun,66.)+.43*pow(sun,830.));
       gl_FragColor=vec4(c,1.);
     }`
+  // The bounding sphere of a wide horizontal plane intersects even
+  // upward views. Skip the mirror only when the entire lake is offscreen.
+  const lakeBounds=new T.Box3(new T.Vector3(-210,-.291,-210),new T.Vector3(210,-.289,210))
+  const frustum=new T.Frustum(),viewProjection=new T.Matrix4()
   const renderMirror=lake.onBeforeRender
   let last=-Infinity
   const pose=new T.Matrix4(),projection=new T.Matrix4()
   lake.onBeforeRender=function(renderer,world,camera,...rest){
     if(camera.position.y<=lake.position.y)return
+    viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+    if(!frustum.setFromProjectionMatrix(viewProjection).intersectsBox(lakeBounds))return
     if(pose.equals(camera.matrixWorld)&&projection.equals(camera.projectionMatrix)&&
        clock.value>=last&&clock.value-last<.09)return
     last=clock.value

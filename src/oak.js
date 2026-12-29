@@ -1,3 +1,4 @@
+import {createBranchPicker} from './branchPicker.js'
 import {createPath} from './branchPath.js'
 import {swayRate,cursorTravel,damp,wheelStep,zoomBy} from './motion.js'
 import {setProfile,frameProfile} from './profile.js'
@@ -202,10 +203,11 @@ function limb(points,r0,r1,start,end,root=false){
   // entire length together, including tips that extend outside the cell.
   const mid=points[points.length>>1]
   const key=[mid.x,mid.y,mid.z].map(v=>Math.floor(v/3.5)).join(',')
-  if(!clusters.has(key))clusters.set(key,{fine:[],coarse:[],bounds:new T.Box3()})
+  if(!clusters.has(key))clusters.set(key,{fine:[],coarse:[],limbs:[],bounds:new T.Box3()})
   const cell=clusters.get(key)
   cell.birth=min(cell.birth??Infinity,start,end)
-  const {fine,coarse,bounds}=cell
+  const {fine,coarse}=cell
+  const bounds=new T.Box3(),fineStart=fine.length,coarseStart=coarse.length
   const count=r0>.35?48:r0>.1?22:r0<.025?5:9
   const sides=r0>.35?72:r0>.11?24:r0>.05?10:r0<.025?4:5
   const frame=curve.computeFrenetFrames(count,false)
@@ -256,6 +258,10 @@ function limb(points,r0,r1,start,end,root=false){
     prev=last-sides
     seams.push(prev,last)
   }
+  cell.bounds.union(bounds)
+  // Include rounding when positions are uploaded as Float32.
+  cell.limbs.push({bounds:bounds.expandByScalar(1e-5),fineStart,coarseStart,
+    fineEnd:fine.length,coarseEnd:coarse.length})
   curve.route={first,sides:stride,count}
   return curve
 }
@@ -384,7 +390,7 @@ shared.setAttribute('uv',new T.Float32BufferAttribute(uvs,2))
 // One draw for the overview, independently culled cells for close-ups.
 shared.setIndex(Array.from(clusters.values()).flatMap(cell=>cell.coarse))
 const cells=[]
-for(const {fine,coarse,bounds,birth} of clusters.values()){
+for(const {fine,coarse,bounds,birth,limbs} of clusters.values()){
   bounds.expandByScalar(.23)
   function geometry(indices){
     const g=new T.BufferGeometry()
@@ -398,7 +404,7 @@ for(const {fine,coarse,bounds,birth} of clusters.values()){
   mesh.customDepthMaterial=branches.customDepthMaterial
   mesh.castShadow=mesh.receiveShadow=true
   tree.add(mesh)
-  cells.push({mesh,low,high,bounds,birth})
+  cells.push({mesh,low,high,bounds,birth,limbs})
 }
 clusters.clear()
 uvs.length=0
@@ -516,17 +522,18 @@ let paused=reduced,direction=1,angle=.13,elevation=.12,zoom=1,zoomTarget=1,pan=0
 age.value=reduced?16:0
 let dirty=true,shadowAge=-1
 function invalidate(){dirty=true}
-let resolution=1
 function pixelRatio(){
-  return Math.min(devicePixelRatio,1.5,Math.sqrt(2350000/(innerWidth*innerHeight)))*resolution
+  return Math.min(devicePixelRatio,1.5,Math.sqrt(2350000/(innerWidth*innerHeight)))
 }
+let bufferWidth=0,bufferHeight=0
 function resize(){
   const ratio=pixelRatio()
-  if(renderer.getPixelRatio()!==ratio){
-    renderer.setPixelRatio(ratio)
-    composer.setPixelRatio(ratio)
-  }
-  renderer.setSize(innerWidth,innerHeight,false)
+  const changed=renderer.getPixelRatio()!==ratio
+  if(!changed&&bufferWidth===innerWidth&&bufferHeight===innerHeight)return
+  bufferWidth=innerWidth
+  bufferHeight=innerHeight
+  renderer.setDrawingBufferSize(innerWidth,innerHeight,ratio)
+  if(changed)composer.setPixelRatio(ratio)
   composer.setSize(innerWidth,innerHeight)
   sparks.material.uniforms.pixels.value=innerHeight*ratio*1.65
   invalidate()
@@ -645,6 +652,7 @@ function paint(){
   const width=.17+(fullWidth-.17)*smooth(t,2.7,13)
   tree.scale.set(width,height,width)
   const seedSize=1-smooth(t,1.28,2.45)
+  seedMesh.visible=seedSize>0
   seedMesh.scale.set(.087*seedSize,.138*seedSize,.082*seedSize)
   seedMesh.position.y=.009*seedSize-.014
   const appear=smooth(t,6.2,8.25)
@@ -703,7 +711,7 @@ function paint(){
   echoLight.position.set(-.65,.8*height,-1.38)
   echoLight.intensity=seedLight.intensity*.9
   scene.fog.density=.016*min(1,34/radius)
-  growLeaves(t)
+  growLeaves(t,!overview)
   water.visible=camera.position.y>.02
   grade(a,e,radius,reduced||!!window.treeInput?.gaze.enabled)
   bloom.strength=max(.19,.24+.59*smooth(t,3.,10.)-.42*max(weight,nearDetail.value,.85*highlight.value))
@@ -711,21 +719,12 @@ function paint(){
   composer.render()
   atlas.draw(manual||!!destination||zoom>.216,weight>.5||manual&&radius<8)
 }
-// Adapt only after sustained frame pressure to avoid resizing during brief stalls.
-let last=performance.now(),sampleStart=0,frames=0
-function adapt(now){
-  if(!sampleStart){sampleStart=now;return}
-  frames++
-  if(now-sampleStart<2200)return
-  const fps=1000*frames/(now-sampleStart)
-  // Scale down before sustained pressure turns into dropped input frames.
-  // Only step up once the full sampling window has headroom.
-  const next=fps<48?max(.68,resolution-.12):fps>58?min(1,resolution+.06):resolution
-  if(next!==resolution){resolution=next;resize()}
-  sampleStart=now;frames=0
-}
+// Keep the full pixel budget during gestures. Resizing the drawing buffer
+// mid-flight would reallocate every post-processing target and blur the view.
+const still=[0,0,0]
+let last=performance.now()
 document.addEventListener('visibilitychange',()=>{
-  last=performance.now();frames=sampleStart=0;invalidate()
+  last=performance.now();invalidate()
 })
 function frame(now){
   if(document.hidden){requestAnimationFrame(frame);return}
@@ -739,7 +738,6 @@ function frame(now){
       age.value=16;direction=1;pan=tilt=depth=0
       invalidate()
     }
-    frames=sampleStart=0
   }
   const animate=!paused&&!gazeMode
   if(input?.gesture.current){
@@ -753,7 +751,7 @@ function frame(now){
     highlight.value=reduced?intensity:T.MathUtils.clamp(highlight.value+(bookmark?6:-3.2)*dt,0,1)
     invalidate()
   }
-  const [x,y,z]=input?.motion.current??[0,0,0]
+  const [x,y,z]=input?.motion.current??still
   if(flight<1){
     flight=min(1,flight+max(0,min(.05,dt))/(trip?.86:.46))
     invalidate()
@@ -793,7 +791,6 @@ function frame(now){
       age.value=clamp(age.value+dt*(direction<0?-4:1),0,16)
     }
     invalidate()
-    if(animate)adapt(now)
   }
   if(dirty){dirty=false;paint()}
   atlas.updateGaze(input?.gaze,now,!!trip||flight<1)
@@ -818,8 +815,10 @@ function openProfileAt(e){
 }
 const pointers=new Map()
 const gap=()=>{const [a,b]=pointers.values();return Math.hypot(a.x-b.x,a.y-b.y)}
+const dragAxis=V()
 let manualStartRadius=1
 const zoomRay=new T.Raycaster(),forward=V(),localRay=new T.Ray(),inverseTree=new T.Matrix4()
+const pickBranch=createBranchPicker(),profileHits=[]
 function pickDepth(x,y){
   if(age.value<12)return lastRadius
   const star=atlas.depthAt(x,y)
@@ -830,12 +829,14 @@ function pickDepth(x,y){
   zoomRay.near=max(.06,cutaway.value)/cosine
   zoomRay.far=camera.far
   localRay.copy(zoomRay.ray).applyMatrix4(inverseTree.copy(tree.matrixWorld).invert())
-  const hits=[]
-  for(const cell of cells){
-    if(localRay.intersectsBox(cell.bounds))zoomRay.intersectObject(cell.mesh,false,hits)
+  let distance=pickBranch(cells,localRay,zoomRay.ray,tree.matrixWorld,zoomRay.near,zoomRay.far)
+  if(loki.visible){
+    profileHits.length=0
+    zoomRay.far=Math.min(zoomRay.far,distance)
+    zoomRay.intersectObject(loki,true,profileHits)
+    if(profileHits.length)distance=profileHits[0].distance
   }
-  if(loki.visible)zoomRay.intersectObject(loki,true,hits)
-  return hits.length?hits[0].distance*cosine:lastRadius
+  return Number.isFinite(distance)?distance*cosine:lastRadius
 }
 function dolly(step,x,y){
   if(!step||!lastRadius)return
@@ -880,8 +881,8 @@ canvas.onpointermove=e=>{
   else if(e.shiftKey||e.buttons===2){
     anchorX=Infinity
     const speed=viewDistance(age.value)*zoom*Math.exp(depth)*.71/innerHeight
-    targetOffset.addScaledVector(V(1,0,0).applyQuaternion(camera.quaternion),(old.x-e.x)*speed)
-    targetOffset.addScaledVector(V(0,1,0).applyQuaternion(camera.quaternion),(e.y-old.y)*speed)
+    targetOffset.addScaledVector(dragAxis.set(1,0,0).applyQuaternion(camera.quaternion),(old.x-e.x)*speed)
+    targetOffset.addScaledVector(dragAxis.set(0,1,0).applyQuaternion(camera.quaternion),(e.y-old.y)*speed)
     targetOffset.clampLength(0,16)
   }
   else{anchorX=Infinity;orbit-=(e.x-old.x)*.007;pitch=clamp(pitch+(e.y-old.y)*.005,-.03,1.38)}

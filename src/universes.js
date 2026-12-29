@@ -137,6 +137,7 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
   }
   const finder=el('finder'),results=el('results'),card=el('card')
   finder.placeholder='Universe, title or actor'
+  const profile=el('profile')
   const tap=createTap()
   let pinned=null,hover=null,enabled=false
   // All universe markers share one GPU draw. Only project positions on the
@@ -202,9 +203,17 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
     if(overlay.hidden===!!active?.visible)overlay.hidden=!active?.visible
     if(active?.visible)overlay.style.transform='translate('+active.x+'px,'+active.y+'px)'
   }
-  let nearby=null
+  // Reuse the projections while the scene is still (gaze, reduced motion,
+  // or several input events before the next draw). A new pose expires them.
+  let nearby=null,projected=false
+  function projectAll(){
+    if(projected)return
+    tips.forEach(project)
+    projected=true
+  }
   function draw(show,detail){
     nearby=null
+    projected=false
     const phase=clock.value*swayRate
     s1=sin(phase);c1=cos(phase);s2=sin(2*phase);c2=cos(2*phase)
     viewport.set(innerWidth,innerHeight)
@@ -223,19 +232,20 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
     renderer.autoClear=auto
   }
   function nearest(x,y,r){
+    if(!enabled||!profile.hidden)return null
     let best=null,distance=r*r
     // A lit endpoint takes priority over tiny unlit stars behind it.
     if(pinned){
       for(const tip of linked){
-        project(tip)
+        if(!projected)project(tip)
         if(!tip.visible)continue
         const d=(tip.x-x)**2+(tip.y-y)**2
         if(d<distance){best=tip;distance=d}
       }
       if(best)return best
     }
+    projectAll()
     for(const tip of tips){
-      project(tip)
       if(!tip.visible)continue
       const d=(tip.x-x)**2+(tip.y-y)**2
       if(d<distance){best=tip;distance=d}
@@ -287,7 +297,7 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
   }
   canvas.addEventListener('pointermove',e=>{
     tap.move(e)
-    if(!enabled||pinned||e.buttons||e.pointerType==='touch')return
+    if(!enabled||!profile.hidden||pinned||e.buttons||e.pointerType==='touch')return
     pending=e
     if(!hoverFrame)hoverFrame=requestAnimationFrame(pickHover)
   })
@@ -345,6 +355,7 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
   }
   finder.oninput=finder.onfocus=search
   finder.onkeydown=e=>{
+    if(e.isComposing)return
     if(e.key==='Enter'&&matches.length)focus(matches[0])
     if(e.key==='ArrowDown'){e.preventDefault();results.querySelector('button')?.focus()}
   }
@@ -390,7 +401,7 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
   function hideHover(){
     pending=null
     if(hover)display(null,false)
-    canvas.style.cursor=''
+    if(canvas.style.cursor)canvas.style.cursor=''
   }
   const cursor=document.createElement('div')
   cursor.id='gazeCursor'
@@ -406,7 +417,7 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
   }
   function manualInput(){
     quietUntil=performance.now()+950
-    releaseGaze()
+    if(!cursor.hidden||previousSample||candidate)releaseGaze()
   }
   for(const event of ['pointerdown','pointermove','wheel','keydown','resize']){
     window.addEventListener(event,manualInput,{capture:true,passive:true})
@@ -424,7 +435,7 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
     }
     if(previousSample===point)return
     const x=point.x*innerWidth,y=point.y*innerHeight
-    if(!el('profile').hidden||document.querySelector('dialog[open]')||
+    if(!profile.hidden||document.querySelector('dialog[open]')||
         document.elementFromPoint(x,y)!==canvas){
       releaseGaze()
       return
@@ -434,7 +445,7 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
     if(hover)hideHover()
     cursor.hidden=false
     if(enabled&&point.steady&&!nearby){
-      tips.forEach(project)
+      projectAll()
       nearby=indexGazeTargets(tips)
     }
     const radius=Math.min(48,Math.max(26,innerWidth*.035))

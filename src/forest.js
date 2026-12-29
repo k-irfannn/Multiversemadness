@@ -287,18 +287,71 @@ export function foliage(tree,buds,wood,trunk,sky,uniforms,wind,leafMaps={}){
         gl_FragColor=packDepthToRGBA(gl_FragCoord.z);
       }`
   })
+  // Keep the sorted growth batch intact for distant views. Close up, the
+  // same instances are grouped by position for independent frustum tests
+  // in the main, reflected, and shadow cameras. No per-frame buffer uploads.
   mesh.frustumCulled=false
   tree.add(mesh)
-  return age=>{
-    let lo=0,hi=mesh.instanceMatrix.count
-    while(lo<hi){
-      const mid=(lo+hi)>>>1
-      if(meta[mid*4]<=age)lo=mid+1
-      else hi=mid
-    }
-    mesh.count=lo
-    mesh.visible=lo>0
+  const groups=new Map()
+  for(let i=0;i<plants.length;i++){
+    const {matrix,kind}=plants[i],m=matrix.elements
+    if(kind>=2)continue // Juvenile leaves have shed by age 14.
+    const key=kind===1?'trunk':[m[12],m[13],m[14]].map(v=>floor(v/5)).join(',')
+    if(!groups.has(key))groups.set(key,[])
+    groups.get(key).push(i)
   }
+  const patches=new T.Group()
+  tree.add(patches)
+  for(const indices of groups.values()){
+    const geo=new T.BufferGeometry()
+    geo.setIndex(g.index)
+    geo.setAttribute('position',g.attributes.position)
+    geo.setAttribute('normal',g.attributes.normal)
+    geo.setAttribute('uv',g.attributes.uv)
+    const life=new Float32Array(4*indices.length)
+    const light=new Float32Array(2*indices.length)
+    geo.setAttribute('life',new T.InstancedBufferAttribute(life,4))
+    geo.setAttribute('irradiance',new T.InstancedBufferAttribute(light,2))
+    const patch=new T.InstancedMesh(geo,mat,indices.length)
+    for(let j=0;j<indices.length;j++){
+      const i=indices[j]
+      patch.setMatrixAt(j,plants[i].matrix)
+      life.set(meta.subarray(i*4,i*4+4),j*4)
+      light.set(illumination.subarray(i*2,i*2+2),j*2)
+    }
+    patch.computeBoundingSphere()
+    // Include the full branch sway, leaf flex and unfurling offsets.
+    patch.boundingSphere.radius+=.64
+    patch.castShadow=true
+    patch.customDepthMaterial=mesh.customDepthMaterial
+    patches.add(patch)
+  }
+  patches.visible=false
+  return (age,close=false)=>{
+    const local=close&&age>=14
+    patches.visible=local
+    if(local){
+      mesh.visible=false
+      for(const patch of patches.children){
+        patch.count=sproutedCount(patch.geometry.attributes.life.array,age)
+        patch.visible=patch.count>0
+      }
+    }else{
+      mesh.count=sproutedCount(meta,age)
+      mesh.visible=mesh.count>0
+    }
+  }
+}
+
+function sproutedCount(meta,age){
+  let lo=0,hi=meta.length/4
+  if(meta[meta.length-4]<=age)return hi
+  while(lo<hi){
+    const mid=(lo+hi)>>>1
+    if(meta[mid*4]<=age)lo=mid+1
+    else hi=mid
+  }
+  return lo
 }
 
 // Joined pairs of pointed pinnae follow a springy, tapering fern rachis.
