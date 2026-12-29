@@ -6,7 +6,10 @@ import {buildThrone} from './throne.js'
 import {EffectComposer} from 'three/examples/jsm/postprocessing/EffectComposer.js'
 import {RenderPass} from 'three/examples/jsm/postprocessing/RenderPass.js'
 import {UnrealBloomPass} from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
-import {OutputPass} from 'three/examples/jsm/postprocessing/OutputPass.js'
+import {citadel} from './citadel.js'
+import {eveningSky,sunward} from './daylight.js'
+import {landscape,finishPass} from './atmosphere.js'
+import {forestTexture,foliage,bakeSky,bulbScales} from './forest.js'
 import * as T from 'three'
 
 const canvas=document.querySelector('canvas')
@@ -15,6 +18,8 @@ const scene=new T.Scene(),camera=new T.PerspectiveCamera(39,1,.05,180)
 renderer.shadowMap.enabled=true
 renderer.shadowMap.autoUpdate=false
 renderer.shadowMap.type=T.PCFSoftShadowMap
+const field=forestTexture()
+field.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy())
 const bark=new T.TextureLoader().load(new URL('./bark.png',import.meta.url).href,()=>invalidate())
 bark.wrapS=bark.wrapT=T.RepeatWrapping
 bark.anisotropy=4
@@ -31,17 +36,18 @@ const age={value:0},clock={value:0}
 const tree=new T.Group()
 scene.add(tree)
 scene.fog=new T.FogExp2(0x02131d,.012)
-scene.add(new T.HemisphereLight(0x86aaff,0x154456,.66))
-const sun=new T.DirectionalLight(0x72c8ff,1.32)
-sun.position.set(-6,9,4)
+scene.add(new T.HemisphereLight(0xb3d4ff,0x605230,.94))
+const sun=new T.DirectionalLight(0xffdfae,3.14)
+sun.position.copy(sunward).multiplyScalar(25)
 sun.castShadow=true
 sun.shadow.mapSize.set(1024,1024)
-Object.assign(sun.shadow.camera,{left:-10,right:10,top:11,bottom:-8,near:.5,far:27})
+Object.assign(sun.shadow.camera,{left:-14,right:14,top:16,bottom:-9,near:.1,far:58})
 sun.shadow.normalBias=.022
 sun.shadow.bias=-.00023
+sun.shadow.camera.updateProjectionMatrix()
 scene.add(sun)
-const rim=new T.DirectionalLight(0x479aff,2.94)
-rim.position.set(2,4,-6)
+const rim=new T.DirectionalLight(0xadddff,1.58)
+rim.position.set(3,6,3)
 scene.add(rim)
 
 // One indexed mesh per material. Each vertex grows out of a local branch or leaf axis.
@@ -83,15 +89,30 @@ const currentGLSL=`
   }
 `
 function growingMaterial(){
-  const material=new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true})
+  const material=new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:true,roughness:.89,bumpMap:field,bumpScale:.018})
   material.customProgramCacheKey=()=>'wood'
   material.onBeforeCompile=shader=>{
     {
       shader.uniforms.bark={value:bark}
-      shader.fragmentShader='uniform sampler2D bark;uniform float age;varying vec2 grainUV;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+      shader.uniforms.field={value:field}
+      shader.fragmentShader='uniform sampler2D bark,field;uniform float age;varying vec2 grainUV;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
         vec3 grain=texture2D(bark,grainUV).rgb;
-        diffuseColor.rgb=mix(vec3(.08,.65,.22),diffuseColor.rgb*pow(grain*1.71,vec3(2.2)),smoothstep(3.1,7.3,age));
+        vec3 ridge=texture2D(field,grainUV).rgb;
+        vec2 slope=vec2(organic.x+.63*organic.z,organic.y-.26*organic.z);
+        float moisture=texture2D(field,slope*vec2(.58,.26)).g;
+        float moss=smoothstep(.51,.67,moisture+.18*exp(-abs(organic.y)*.7)-.06*organic.x+
+          .11*(ridge.b-.5)-.043*max(0.,organic.y-1.));
+        moisture+=.14*texture2D(field,slope*3.).b;
+        moss*=smoothstep(5.,11.,age)*(1.-smoothstep(2.7,4.2,organic.y));
+        vec3 timber=diffuseColor.rgb*(.24+ridge.r*1.46)*(.52+grain*grain*3.8);
+        vec3 barkScale=texture2D(field,slope*vec2(2.1,1.19)).rgb;
+        float cracks=smoothstep(.14,.47,barkScale.r+.19*ridge.r);
+        timber*=.29+.71*cracks;
+        float lichen=smoothstep(.68,.79,moisture+.19*barkScale.g-.09*ridge.b);
+        timber=mix(timber,vec3(.122,.149,.078)*(.34+barkScale.b),lichen*.65);
+        timber=mix(timber,mix(vec3(.009,.026,.006),vec3(.126,.186,.028),ridge.b)*(.31+ridge.r)*(.52+barkScale.g),moss);
+        diffuseColor.rgb=mix(vec3(.038,.39,.078),timber,smoothstep(2.,6.4,age));
       `)
     }
     shader.fragmentShader='varying vec3 organic;uniform float time;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
@@ -103,7 +124,7 @@ function growingMaterial(){
        float ribs=1.-smoothstep(.15,.56,furrow.r);
        ribs*=.67+.33*sin(organic.x*8.+organic.z*5.-h*4.+grain.g*3.);
        float lit=pow(ribs,2.)*pow(grain.g,1.25)*(.9+.18*sin(time*1.6-h*4.));
-       totalEmissiveRadiance+=vec3(.68,2.8,.44)*core*lit*6.6*mix(1.,.095,max(nearDetail,smoothstep(.04,.45,cutaway)));
+       totalEmissiveRadiance+=vec3(.37,1.78,.43)*core*lit*2.6*mix(1.,.095,max(nearDetail,smoothstep(.04,.45,cutaway)));
        float phase=6.2831853*time/2.6;
        float flow=length(organic-vec3(0.,1.,0.))*4.7+2.1*sin(organic.z*2.4+h)+1.28*sin(organic.x*2.9+organic.y*1.73);
        float filament=.5+.5*sin(organic.x*1.83+organic.y*2.13+organic.z*1.51);
@@ -113,9 +134,9 @@ function growingMaterial(){
        float pulse=pow(.5+.5*cos(flow-phase+organic.x*1.12),12.);
        float edge=pow(1.-abs(dot(normal,normalize(vViewPosition))),2.);
        totalEmissiveRadiance+=mix(vec3(.018,.76,1.34),vec3(.28,.33,1.65),.5+.5*sin(organic.x+h))*
-           cloud*(.08+.92*edge)*(.24+(1.1+1.95*filament)*pulse)*(.26+grain.b);
+           cloud*(.026+.43*edge)*(.24+(1.1+1.95*filament)*pulse)*(.26+grain.b);
        totalEmissiveRadiance+=vec3(.008,.37,.24)*edge*thread*(1.-cloud)*.43;
-       totalEmissiveRadiance+=vec3(.004,.245,.83)*cloud*(.09+thread)*(.026+grain.r*.84);
+       totalEmissiveRadiance+=vec3(.004,.133,.39)*cloud*(.09+thread)*(.026+grain.r*.84);
        totalEmissiveRadiance+=vec3(.002,.38,.24)*(lit+.04*thread)*exp(-abs(h)*.53);
     `)
     shader.uniforms.highlight=highlight
@@ -130,26 +151,26 @@ function growingMaterial(){
     `)
     shader.uniforms.cutaway=cutaway
     shader.uniforms.nearDetail=nearDetail
-    shader.fragmentShader='uniform float nearDetail,cutaway;\n'+shader.fragmentShader.replace('#include <clipping_planes_fragment>',`
+    shader.fragmentShader='varying float sprouted; uniform float nearDetail,cutaway;\n'+shader.fragmentShader.replace('#include <clipping_planes_fragment>',`
       #include <clipping_planes_fragment>
-      if(cutaway>0. && gl_FragCoord.w>1./cutaway) discard;
+      if(sprouted<.025 || (cutaway>0. && gl_FragCoord.w>1./cutaway)) discard;
     `)
     shader.uniforms.age=age;shader.uniforms.time=clock
-    shader.vertexShader=currentGLSL+`attribute float pathMask,comicMask; varying float vPath,vComic; varying vec3 organic; varying vec2 grainUV; uniform float age,time; attribute vec3 axis; attribute vec2 dates;\n`+shader.vertexShader.replace('#include <begin_vertex>',`
+    shader.vertexShader=currentGLSL+`varying float sprouted; attribute float pathMask,comicMask; varying float vPath,vComic; varying vec3 organic; varying vec2 grainUV; uniform float age,time; attribute vec3 axis; attribute vec2 dates;\n`+shader.vertexShader.replace('#include <begin_vertex>',`
       float maturity=smoothstep(0.,1.,(age-dates.x)/1.35);
       if(dates.y>0.) maturity*=1.-smoothstep(dates.y,dates.y+1.5,age);
-      vPath=pathMask;vComic=comicMask;grainUV=uv;organic=position;
+      sprouted=maturity;vPath=pathMask;vComic=comicMask;grainUV=uv;organic=position;
       maturity*=.105+.895*smoothstep(3.7,11.,age);
       vec3 transformed=axis+(position-axis)*maturity;
+      transformed.y-=.16*(1.-smoothstep(1.6,4.,age))*exp(-max(0.,axis.y)*3.);
       transformed+=branchOffset(axis,time);
-      
     `)
   }
   return material
 }
 const uvs=[],clusters=new Map()
 const wood=batch()
-const brown=new T.Color(0x213335),lightBark=new T.Color(0x61998b)
+const brown=new T.Color(0x49342c),lightBark=new T.Color(0xa48762)
 const dark=new T.Color(0x061934),lime=new T.Color(0x0958bf)
 // Parallel-transported cross sections keep the bark ridges continuous around bends.
 function limb(points,r0,r1,start,end,root=false){
@@ -185,7 +206,9 @@ function limb(points,r0,r1,start,end,root=false){
     for(let k=0;k<sides;k++){
       const a=tau*k/sides
       const groove=ridges[k]+sin(9*a+t*4)*.39+sin(5*a-t*3)*.31
-      const R=radius*flare*(1+.13*groove+.04*noise())
+      const channel=r0>.35 ? .5+.5*cos(14*a+1.8*sin(t*9+3*a)+t*7):0
+      const flute=r0>.35?(.14*sin(6*a+t*5)*Math.exp(-t*5)-.089*channel**6):0
+      const R=radius*flare*(1+.13*groove+flute+.04*noise())
       const p=c.clone().addScaledVector(frame.normals[j],R*cos(a)).addScaledVector(frame.binormals[j],R*sin(a))
       const color=brown.clone().lerp(lightBark,random()*.46).multiplyScalar(max(.16,.8+groove*.52+noise()*.26))
       if(c.y>3.1)color.lerp(new T.Color(0x063954),.46)
@@ -217,16 +240,30 @@ for(let i=0;i<14;i++){
 }
 const buds=[]
 function branch(base,dir,len,width,depth,birth,parent,fork){
-  const points=[base],duration=depth*.27+.58
+  const points=[base],duration=[.78,.98,1.42,2.13][depth]
+  // Primary limbs sweep outward under load. Young shoots turn upward into
+  // the light and follow uneven clusters of open space around the crown.
+  const azimuth=Math.atan2(dir.z,dir.x)
+  const lobe=.62*sin(azimuth*5+base.y*.9)+.29*cos(azimuth*9-base.y)
+  const reach=len*(1+.23*lobe)
+  const goal=base.clone().addScaledVector(dir,reach)
+  goal.y+=reach*(.21+.21*lobe)
   let heading=dir.clone()
   for(let j=1;j<=6;j++){
-    heading.add(V(noise()*.57,.047+noise()*.45,noise()*.57)).normalize()
-    const p=points[j-1].clone().addScaledVector(heading,len/6)
-    p.y=max(p.y,1.85+.16*max(0,p.z))
+    const t=j/6
+    const aim=goal.clone().sub(points[j-1]).normalize()
+    heading.lerp(aim,.16)
+    heading.y+=depth===3 ? .18*cos(t*tau)+.26*t*t:.13*t-.103
+    heading.add(V(noise()*.55,.022+noise()*.45,noise()*.55)).normalize()
+    const p=points[j-1].clone().addScaledVector(heading,reach/6)
+    p.y=max(p.y,1.42+.13*max(0,p.z)+.38*sin(p.x*1.25+p.z*.7)+.27*cos(p.z*1.4))
+    const roof=8.16-.077*(p.x*p.x+p.z*p.z)+.62*sin(p.x*1.4+p.z*.8)+.18*cos(p.z*2.3)
+    if(p.y>roof)p.y=roof+.65*Math.tanh((p.y-roof)*1.5)
     // Turn the longest tips upward at the edge of the crown.
     const radius=Math.hypot(p.x,p.z)
-    if(radius>5.85){
-      const edge=5.85+.58*Math.tanh((radius-5.85)/.58)
+    if(radius>5.85+.34*lobe){
+      const rim=5.85+.34*lobe
+      const edge=rim+.58*Math.tanh((radius-rim)/.58)
       p.x*=edge/radius;p.z*=edge/radius;p.y+=(radius-edge)*.8
     }
     points.push(p)
@@ -237,51 +274,77 @@ function branch(base,dir,len,width,depth,birth,parent,fork){
   if(depth>0){
     const n=depth===3?7:depth===2?6:4
     for(let j=0;j<n;j++){
-      const t=.24+.76*(j+random()*.6)/(n-.4)
+      const t=.31+.69*(j+random()*.6)/(n-.4)
       const a=2.4*j+base.y*8+noise()
       const next=curve.getTangentAt(t).multiplyScalar(.7).add(radial(a,noise()*.93+.18).multiplyScalar(.86)).normalize()
       next.y=max(-.42,next.y)
-      branch(curve.getPointAt(t),next.normalize(),len*(.44+random()*.25),width*(.35+.25*random()),depth-1,birth+t*duration+.21,curve.route,t)
+      branch(curve.getPointAt(t),next.normalize(),len*(.44+random()*.25),width*(.4+.23*random()),depth-1,birth+t*duration+.21,curve.route,t)
     }
   }else{
-    buds.push({p:curve.getPointAt(1),route:curve.route,birth:birth+duration+1.3})
+    buds.push({p:curve.getPointAt(1),route:curve.route,birth:min(15.3,birth+duration+1.08)})
   }
 }
-for(let i=0;i<56;i++){
-  const t=.366+.612*i/55
-  const dir=radial(i*2.4+noise()*.59,.04+pow(t,3)*1.34+random()*.4).normalize()
-  branch(trunk.getPointAt(t),dir,(3.92-2.24*t)*(.9+random()*.24),.306*(1.24-t),3,1.04+t*6.15,trunk.route,t)
+// Mature scaffolds carry groups of laterals. Keep the space between
+// scaffolds open so each cluster has room to reach a different skylight.
+for(let i=0;i<14;i++){
+  const t=.321+.61*(i/13)**.92
+  const origin=trunk.getPointAt(t),a=i*2.399+.23*sin(i*5)
+  const outward=radial(a),across=radial(a+PI/2)
+  const spread=(3.63-2.28*t)*(1+.21*sin(i*4.7))
+  const rise=.91+.77*t+.45*cos(11*i)
+  const points=[origin]
+  for(let j=1;j<=8;j++){
+    const v=j/8
+    const p=origin.clone().addScaledVector(outward,v*spread)
+    p.addScaledVector(across,.22*sin(5*v+i)*v+.13*noise())
+    p.y+=rise*(.64*v+.36*v*v)+.26*sin(v*tau)+.11*noise()
+    points.push(p)
+  }
+  const start=1.44+t*5.84
+  const w=.324*(1.31-t)
+  const scaffold=limb(points,w,.28*w,start,start+1.94)
+  scaffold.route.parent=trunk.route
+  scaffold.route.fork=t
+  for(let j=0;j<4;j++){
+    const fork=.39+.201*j
+    const angle=a+[1.17,-.98,.54,-.23][j]+.28*noise()
+    const dir=radial(angle,.12+random()*.68+.24*t).normalize()
+    const len=(2.9-1.12*t)*(.76+.41*random())*(j===3?1.12:.94)
+    branch(scaffold.getPointAt(fork),dir,len,w*(.58-.09*j),3,start+fork*1.94+.1,scaffold.route,fork)
+  }
 }
 // The throne and strands share a local frame at the root flare.
 const seatY=.065,seatZ=1.05,fullWidth=1.96,fullHeight=1.74
 for(const s of [-1,1]){
-  for(let i=0;i<72;i++){
+  for(let i=0;i<28;i++){
     const a=i*2.4,r=.14+random()*.94,pts=[]
     for(let j=0;j<=9;j++){
       const t=j/9
-      pts.push(V(s*(.609/fullWidth+t*(1.45+r*1.62)),
-        seatY+.79/fullHeight+t*(.87+1.26*sin(a)*r)+t*t*.55+.08*t*sin(t*8+a),
-        seatZ+.126/fullWidth+t*(cos(a)*r-.79)+.06*t*sin(a+t*10)))
+      pts.push(V(s*(.609/fullWidth+t*(1.25+r*1.26)+.24*sin(t*6+a)*t),
+        seatY+.79/fullHeight+t*(.44+.55*sin(a)*r)+t*t*(1.84+.8*r)+.26*t*sin(t*7+a),
+        seatZ+.126/fullWidth+t*(cos(a)*r-1.02)+.21*t*sin(t*9+a)+.06*t*sin(a+t*10)))
     }
-    limb(pts,.005+random()*.013,.003,7.6+random(),3)
+    limb(pts,.005+random()*.013,.003,7.4+random(),10.8)
   }
   // Buttress roots cradle the dais and branch into the soil.
   for(let i=0;i<20;i++){
     const w=.48+random()*.43,z=.72+random()*.85
     limb([V(.1,1.83,-.08),V(s*w*.54,1.02,.28),V(s*w,.34,z*.63),
       V(s*w*1.49,.105,z),V(s*(w*2+random()),-.11,z+.82*random())],
-      .09+random()*.093,.005,3.8+random(),4,true)
+      .09+random()*.093,.005,3.1+random()*.6,5.9,true)
   }
   for(let i=0;i<24;i++){
     const x=s*(.23+random()*.21),z=.52+random()*.27
     limb([V(x,.15,z),V(x*.68,.82,z),V(x*1.35,1.72,z-.25),
-      V(x*2.8,2.65,z-.35),V(x*5,4.2+noise(),z+noise())],.037,.003,5.8+random(),4)
+      V(x*2.8,2.65,z-.35),V(x*5,4.2+noise(),z+noise())],.037,.003,4+random(),7.5)
   }
 }
 const branches=wood.build(tree,growingMaterial())
 // All cells share vertex buffers. Only nearby portions of the crown need
 // every bark ring. A margin covers the displacement in branchOffset().
 const shared=branches.geometry
+const skyVisibility=bakeSky(buds)
+const growLeaves=foliage(tree,buds,shared,trunk.route,skyVisibility,{age,time:clock,highlight,cutaway},currentGLSL)
 const path=createPath(tree,shared,clock,currentGLSL,highlight)
 shared.setAttribute('uv',new T.Float32BufferAttribute(uvs,2))
 // One draw for the overview, independently culled cells for close-ups.
@@ -316,15 +379,7 @@ scene.add(keyLight)
 const panorama=new T.TextureLoader().load(new URL('./nebula.png',import.meta.url).href,()=>invalidate())
 panorama.colorSpace=T.SRGBColorSpace
 panorama.wrapS=T.MirroredRepeatWrapping
-const sky=new T.Mesh(new T.SphereGeometry(105,64,32),new T.ShaderMaterial({
-  side:T.BackSide,depthWrite:false,uniforms:{panorama:{value:panorama}},
-  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader:`varying vec2 vUv;uniform sampler2D panorama;
-    void main(){
-      vec2 coord=vec2(vUv.x*2.,clamp((vUv.y-.5)*1.55+.419,0.,1.));
-      gl_FragColor=vec4(texture2D(panorama,coord).rgb*.94,1.);
-    }`
-}))
+const sky=eveningSky(panorama)
 scene.add(sky)
 
 // Small spiral star fields live in the crowns of individual branches.
@@ -350,7 +405,7 @@ for(const {p,birth} of buds.filter((_,i)=>i%7===0)){
   if(centers.length>=76)break
 }
 for(const {p,birth} of buds){
-  for(let j=0;j<3;j++)particle(p.clone().add(V(noise()*.56,noise()*.54,noise()*.56)),[.15,.77,1.9],birth+.24,.009+.027*random(),.066)
+  for(let j=0;j<3;j++)particle(p.clone().add(V(noise()*.56,noise()*.54,noise()*.56)),[.048,.27,.72],birth+.24,.009+.027*random(),.066)
 }
 for(let i=0;i<640;i++){
   const p=radial(random()*tau).multiplyScalar(1+random()*17)
@@ -365,9 +420,13 @@ const sparks=new T.Points(dust,new T.ShaderMaterial({
   blending:T.AdditiveBlending,transparent:true,depthWrite:false,
   vertexShader:currentGLSL+`attribute vec4 spec;attribute vec3 photon;uniform float age,time,pixels,cutaway,highlight;varying vec3 flux;
     void main(){
-      float phase=time*2.41661+spec.w;
+      float phase=time*(spec.x<0.?.52:2.41661)+spec.w;
       vec3 pos=position+spec.z*vec3(sin(phase),cos(phase*.69),sin(phase*.48));
       if(spec.x>0.) pos+=branchOffset(position,time);
+      else{
+        pos.xz+=vec2(.39*sin(phase*.41+position.z),.28*cos(phase*.71+position.x));
+        pos.y+=.32*(1.+sin(phase*.62));
+      }
       vec4 view=modelViewMatrix*vec4(pos,1.);
       gl_Position=projectionMatrix*view;
       gl_PointSize=clamp(spec.y*pixels/max(1.,-view.z)*mix(.18,1.,smoothstep(1.,13.,age)),1.,32.);
@@ -391,58 +450,20 @@ class TreeBloom extends UnrealBloomPass{
 }
 const bloom=new TreeBloom(new T.Vector2(innerWidth,innerHeight),.99,.46,.37)
 composer.addPass(bloom)
-composer.addPass(new OutputPass())
+const grade=finishPass(composer,camera,field,clock)
+const water=landscape(scene,field,clock)
 
-const ground=new T.PlaneGeometry(155,155,175,175)
-ground.rotateX(-PI/2)
-const colors=[]
-function floorY(x,z){
-  const r=Math.hypot(x,z)
-  return -.05-.044*r-.28*max(0,r-9)+smooth(r,3,28)*(1.8*sin(x*.17)*cos(z*.19)+1.15*sin(z*.25))
+citadel(scene,field)
+const scales=bulbScales(scene,field)
+const seedHull=new T.SphereGeometry(1,40,32)
+for(let i=0;i<seedHull.attributes.position.count;i++){
+  const v=V().fromBufferAttribute(seedHull.attributes.position,i)
+  const ribs=(1-.43*v.y)*(.945+.055*cos(9*Math.atan2(v.x,v.z)+v.y))
+  seedHull.attributes.position.setXYZ(i,v.x*ribs,v.y,v.z*ribs)
 }
-for(let i=0;i<ground.attributes.position.count;i++){
-  const p=V().fromBufferAttribute(ground.attributes.position,i)
-  ground.attributes.position.setY(i,floorY(p.x,p.z))
-  const c=new T.Color(0x05111a).lerp(new T.Color(0x04232a),random())
-  colors.push(c.r,c.g,c.b)
-}
-ground.setAttribute('color',new T.Float32BufferAttribute(colors,3));ground.computeVertexNormals()
-const land=new T.Mesh(ground,new T.MeshLambertMaterial({vertexColors:true}));land.receiveShadow=true;scene.add(land)
-const meadow=batch()
-for(let j=0;j<29500;j++){
-  const a=random()*tau,r=.27+pow(random(),.74)*12
-  const x=r*cos(a),z=r*sin(a),p=V(x,floorY(x,z)-.015,z)
-  const c=new T.Color(0x020c14).lerp(new T.Color(0x092927),random()*.84)
-  const h=(.05+.17*random()+.045*sin(x*4+z))*(.39+.61*smooth(r,.28,1.5))*(1-smooth(r,7,12))
-  for(let k=0;k<3;k++){
-    const side=radial(a+2*k)
-    const i=meadow.vertex(p.clone().addScaledVector(side,-.016),c)
-    meadow.vertex(p.clone().addScaledVector(side,.016),c)
-    meadow.vertex(p.clone().addScaledVector(side,noise()*.24).addScaledVector(up,h),c.clone().multiplyScalar(1.23))
-    meadow.index.push(i,i+1,i+2)
-  }
-}
-const grass=meadow.build(scene,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}))
-// Irregular canopy shadow follows the ground slope and expands with the crown.
-const shadeGeometry=new T.PlaneGeometry(14,14,48,48)
-shadeGeometry.rotateX(-PI/2)
-const shade=new T.Mesh(shadeGeometry,new T.ShaderMaterial({
-  transparent:true,depthWrite:false,uniforms:{age},
-  vertexShader:'varying vec2 coord; void main(){coord=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader:`uniform float age;varying vec2 coord;
-    void main(){
-      vec2 p=coord-.5;float f=smoothstep(1.,14.,age);
-      float r=length(p-vec2(.125,-.08)*f);
-      float shade=(1.-smoothstep(.01,.04+.34*f,r))*.54;
-      gl_FragColor=vec4(.001,.004,.008,shade+.35*(1.-smoothstep(0.,.09,length(p))));
-    }`
-}))
-for(let i=0;i<shadeGeometry.attributes.position.count;i++){
-  const p=V().fromBufferAttribute(shadeGeometry.attributes.position,i)
-  shadeGeometry.attributes.position.setY(i,floorY(p.x,p.z)+.055)
-}
-scene.add(shade)
-const seedMesh=new T.Mesh(new T.SphereGeometry(1,28,20),new T.MeshStandardMaterial({color:0x056246,emissive:0x07b961,roughness:.52}))
+seedHull.computeVertexNormals()
+const seedMesh=new T.Mesh(seedHull,new T.MeshStandardMaterial({color:0x8b5826,emissive:0x130903,roughness:.56,bumpMap:field,bumpScale:.0015}))
+seedMesh.castShadow=true
 scene.add(seedMesh)
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
 let paused=reduced,direction=1,angle=.13,elevation=.12,zoom=1,zoomTarget=1,pan=0,tilt=0,depth=0
@@ -465,12 +486,19 @@ function resize(){
   invalidate()
   camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()
 }
-addEventListener('resize',resize);resize()
+addEventListener('resize',()=>{
+  resize()
+  if(bookmark&&!manual&&!destination){
+    zoomTarget=networkRadius()/viewDistance(16)
+    if(reduced)zoom=zoomTarget
+  }
+})
+resize()
 const targetOffset=V(0,0,0)
 let destination=null
 let manual=false,lastRadius=0,anchorX=Infinity,anchorY=Infinity
 const cursor=new T.Vector2(),cursorAim=V(),sideways=V()
-const centerHeight=t=>.38+6.56*smooth(t,1.25,12.4)
+const centerHeight=t=>.33+6.93*smooth(t,2.02,12.4)
 const aim=V(),fromAim=V()
 let flight=1,fromClip=0
 function fly(){
@@ -546,7 +574,7 @@ function networkRadius(){
   // Keep the lit crown in the area beside the card.
   const available=innerWidth>910?innerWidth-400:innerWidth
   const halfAngle=Math.atan(Math.tan(camera.fov*Math.PI/360)*available/innerHeight)
-  return Math.max(innerWidth>910?31:55,11.6/Math.sin(halfAngle))
+  return Math.max(innerWidth>910?34:56,14.2/Math.sin(halfAngle))
 }
 function frameNetwork(){
   const radius=networkRadius()
@@ -557,22 +585,22 @@ function overviewPath(){
   destination=null
   frameNetwork()
 }
-const atlas=createAtlas({buds,canvas,tree,camera,age,clock,renderer,currentGLSL,visit,restore,overviewPath,showLinks:(tip,routes)=>{path.select(tip.route,routes.lore,routes.production,routes.series,routes.issue);invalidate()},highlight})
+const atlas=createAtlas({buds,canvas,tree,camera,age,clock,renderer,currentGLSL,visit,restore,overviewPath,openProfileAt,highlight})
 function leaveBranch(){
   if(destination||manual||trip)fly()
   trip=bookmark=null
   manual=false;setProfile(false);destination=null;atlas.clear()
 }
 const clamp=T.MathUtils.clamp
-function viewDistance(t,aspect=camera.aspect){return (2.55+27.7*smooth(t,1.3,12.5))*max(1,1.17/aspect)}
+function viewDistance(t,aspect=camera.aspect){return (2.55+30.35*smooth(t,2.22,12.5))*max(1,1.17/aspect)}
 function paint(){
   const t=age.value
   const height=.22+(fullHeight-.22)*smooth(t,.8,12)
   const width=.17+(fullWidth-.17)*smooth(t,2.7,13)
   tree.scale.set(width,height,width)
-  const seedSize=1-smooth(t,1.25,3.3)
-  seedMesh.scale.set(.12*seedSize,.16*seedSize,.11*seedSize)
-  seedMesh.position.y=.06*seedSize
+  const seedSize=1-smooth(t,1.28,2.45)
+  seedMesh.scale.set(.087*seedSize,.138*seedSize,.082*seedSize)
+  seedMesh.position.y=.009*seedSize-.014
   const appear=smooth(t,6.2,8.25)
   loki.visible=appear>0
   loki.scale.set(appear/fullWidth,appear/fullHeight,appear/fullWidth)
@@ -612,8 +640,7 @@ function paint(){
     const threshold=mesh.geometry===high?5:4.2
     mesh.geometry=t>5&&bounds.distanceToPoint(eye)<threshold?high:low
   }
-  const near=radius<9&&camera.position.y<4
-  grass.geometry.setDrawRange(0,near||t<6?Infinity:Math.floor(29500/3)*9)
+  scales(t)
   if(Math.abs(t-shadowAge)>.2||(t===16||t===0)&&t!==shadowAge){
     renderer.shadowMap.needsUpdate=true
     shadowAge=t
@@ -622,12 +649,15 @@ function paint(){
   heart.position.set(-.15,4.75*height,-.85)
   const dim=max(close,nearDetail.value)
   heart.intensity=(5.4-5.1*dim)*smooth(t,8.6,14)*pow(width,2.)*(1+.09*sin(clock.value))
-  seedLight.position.set(.26,.15+1.42*height, 1.05)
-  seedLight.intensity=.16+5.1*smooth(t,7,12)*(1-dim)
+  seedLight.position.set(.26,.15+1.42*height, 1.55)
+  seedLight.intensity=.018+1.24*smooth(t,7,12)*(1-dim)
   echoLight.position.set(-.65,.8*height,-1.38)
   echoLight.intensity=seedLight.intensity*.9
-  scene.fog.density=.012*min(1,34/radius)
-  bloom.strength=.99-.57*max(weight,nearDetail.value,.85*highlight.value)
+  scene.fog.density=.016*min(1,34/radius)
+  growLeaves(t)
+  water.visible=camera.position.y>.02
+  grade(a,e,radius,reduced||!!window.treeInput?.gaze.enabled)
+  bloom.strength=max(.19,.24+.59*smooth(t,3.,10.)-.42*max(weight,nearDetail.value,.85*highlight.value))
   path.draw(innerWidth,innerHeight)
   composer.render()
   atlas.draw(manual||!!destination||zoom>.216,weight>.5||manual&&radius<8)
@@ -664,7 +694,7 @@ function frame(now){
   }
   const animate=!paused&&!gazeMode
   if(input?.gesture.current){
-    if(destination||manual){leaveBranch();setView(angle,elevation,1)}
+    if(bookmark||destination||manual){leaveBranch();setView(angle,elevation,1)}
     const next=input.gesture.current==='bud'?-1:1
     input.gesture.current=null
     if(direction!==next||paused){direction=next;paused=false}
@@ -729,17 +759,14 @@ function closeProfile(){
 document.getElementById('closeProfile').onclick=closeProfile
 addEventListener('keydown',e=>{if(e.key==='Escape'&&!profilePanel.hidden)closeProfile()})
 const ray=new T.Raycaster()
-let press=null
-canvas.addEventListener('pointerdown',e=>{
-  press=e.isPrimary&&e.button===0?{x:e.clientX,y:e.clientY}:null
-})
-canvas.addEventListener('pointerup',e=>{
-  if(!press||!loki.visible||Math.hypot(press.x-e.clientX,press.y-e.clientY)>5)return
-  press=null
+function openProfileAt(e){
+  if(!loki.visible||!profilePanel.hidden)return false
   const rect=canvas.getBoundingClientRect()
   ray.setFromCamera(new T.Vector2(2*(e.clientX-rect.left)/rect.width-1,1-2*(e.clientY-rect.top)/rect.height),camera)
-  if(ray.intersectObject(loki,true).length&&profilePanel.hidden)document.getElementById('throne').click()
-})
+  if(!ray.intersectObject(loki,true).length)return false
+  document.getElementById('throne').click()
+  return true
+}
 const pointers=new Map()
 const gap=()=>{const [a,b]=pointers.values();return Math.hypot(a.x-b.x,a.y-b.y)}
 let manualStartRadius=1

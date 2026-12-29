@@ -36,3 +36,22 @@ test('off-center zoom follows the projection ray, including view offsets',async(
   }
   assert.ok(camera.position.distanceTo(original)<1e-9)
 })
+
+test('a drag cannot become a tap when it returns to its starting point',async()=>{
+ const {createTap}=await import('./src/motion.js')
+ const tap=createTap()
+ const e={pointerId:7,isPrimary:true,button:0,clientX:1,clientY:2}
+ tap.start(e)
+ tap.move({...e,clientX:20})
+ assert.equal(tap.finish(e),false)
+ tap.start(e)
+ tap.cancel(e)
+ assert.equal(tap.active,false)
+ assert.equal(tap.finish(e),false)
+ tap.start(e)
+ tap.start({...e,pointerId:8,isPrimary:false})
+ assert.equal(tap.finish(e),false)
+ tap.start(e)
+ assert.equal(tap.finish({...e,clientX:3}),true)
+ assert.equal(tap.finish(e),false)
+})

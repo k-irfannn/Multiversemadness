@@ -110,3 +110,19 @@ test('connections use separate major limbs and share the trunk without double dr
   assert.equal(position.count,2*(8+3+7))
   assert.ok(along.array.every(Number.isFinite))
 })
+
+test('a side shoot very close to a bark ring still shares its exact junction',()=>{
+  const wood=new T.BufferGeometry(),tree=new T.Group()
+  const root={first:0,sides:1,count:2}
+  const leader={first:3,sides:1,count:1,parent:root,fork:1}
+  const side={first:5,sides:1,count:1,parent:root,fork:.500005}
+  wood.setAttribute('axis',new T.Float32BufferAttribute([
+    0,0,0, 0,1,0, 0,2,0, 0,2,0, 0,3,0, 0,1.00001,0, 1,2,0
+  ],3))
+  const path=createPath(tree,wood,{value:0},'',{value:1})
+  path.select(leader,[side])
+  const {position}=tree.children[0].geometry.attributes
+  const y=wood.attributes.axis.getY(side.first)
+  // Two ribbon edges in both the leader and the side strip.
+  assert.equal(Array.from({length:position.count},(_,i)=>position.getY(i)).filter(v=>v===y).length,4)
+})

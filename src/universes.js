@@ -2,7 +2,7 @@ import {createDwell,gazeTarget,indexGazeTargets} from './gaze.js'
 import {buildLore} from './lore.js'
 import {layoutKey,searchTips,indexProductions,indexSeries,indexIssues,markConnections} from './atlasIndex.js'
 import layout from './atlasLayout.json'
-import {swayRate} from './motion.js'
+import {swayRate,createTap} from './motion.js'
 import * as T from 'three'
 import {recordFor,renderAppearance} from './appearances.js'
 import source from './universes.txt?raw'
@@ -35,7 +35,7 @@ function distribute(buds){
   return tips
 }
 
-export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentGLSL,visit,restore,overviewPath,showLinks,highlight}){
+export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentGLSL,visit,restore,overviewPath,openProfileAt,highlight}){
   const tips=distribute(buds)
   const lore=buildLore(tips)
   const productionPeers=indexProductions(tips)
@@ -43,10 +43,8 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
   const issuePeers=indexIssues(tips)
   const pageSize=5
   let linked=[],production=[],sameSeries=[],sameIssue=[]
-  function showLore(tip,page=0){
+  function showLore(tip){
     const edges=lore.get(tip)
-    const start=page*pageSize
-    const visible=edges.slice(start,start+pageSize)
     production=productionPeers(tip)
     sameSeries=seriesPeers(tip)
     sameIssue=issuePeers(tip)
@@ -56,9 +54,15 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
       series:sameSeries.map(t=>t.route),
       production:production.map(t=>t.route)
     }
-    linked=[...new Set([...visible.map(edge=>edge.tip),...production,...sameIssue,...sameSeries])]
+    linked=[...new Set([...edges.map(edge=>edge.tip),...production,...sameIssue,...sameSeries])]
     markConnections(links.array,linked,sameSeries,sameIssue,production)
     links.needsUpdate=true
+    renderLorePage(edges,0)
+    return routes
+  }
+  function renderLorePage(edges,page){
+    const start=page*pageSize
+    const visible=edges.slice(start,start+pageSize)
     emphasized=null
     const box=el('lore')
     box.replaceChildren()
@@ -70,7 +74,7 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
     }
     if(!edges.length){
       if(!production.length&&!sameSeries.length&&!sameIssue.length)add(box,'span','This universe has no documented connections in the atlas.')
-      return routes
+      return
     }
     const heading=add(box,'header','')
     add(heading,'small','Lore connections · '+edges.length)
@@ -81,8 +85,7 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
         const button=add(heading,'button',symbol)
         button.setAttribute('aria-label',label)
         button.onclick=()=>{
-          const routes=showLore(tip,(page+delta+pages)%pages)
-          showLinks(tip,routes)
+          renderLorePage(edges,(page+delta+pages)%pages)
           ring()
           box.querySelector('[aria-label="'+label+'"]').focus({preventScroll:true})
         }
@@ -103,8 +106,6 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
         link.rel='noopener noreferrer'
       }else add(details,'span',source)
     }
-    // Pagination limits the card rows, not the illuminated routes.
-    return routes
   }
   // Resolve the fixed spatial phases once. Per-frame picking now needs only
   // four trigonometric calls for the entire canopy.
@@ -136,7 +137,8 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
   }
   const finder=el('finder'),results=el('results'),card=el('card')
   finder.placeholder='Universe, title or actor'
-  let pinned=null,hover=null,down=null,enabled=false
+  const tap=createTap()
+  let pinned=null,hover=null,enabled=false
   // All universe markers share one GPU draw. Only project positions on the
   // CPU when picking, or when a single highlighted star needs its ring.
   const layer=new T.Scene(),geo=new T.BufferGeometry()
@@ -214,7 +216,7 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
     stars.matrixWorldNeedsUpdate=true
     material.uniforms.ratio.value=renderer.getPixelRatio()
     material.uniforms.base.value=innerWidth<720?2.7:4.3
-    material.uniforms.gain.value=(detail?.43:innerWidth<720?.61:.94)*(1-.64*highlight.value)
+    material.uniforms.gain.value=(detail?.43:innerWidth<720?.55:.7)*(1-.64*highlight.value)
     const auto=renderer.autoClear
     renderer.autoClear=false
     renderer.render(layer,camera)
@@ -277,34 +279,36 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
   let pending=null,hoverFrame=0
   function pickHover(){
     hoverFrame=0
-    if(!pending||!enabled)return
+    if(!pending||!enabled||pinned)return
     const tip=nearest(pending.clientX,pending.clientY,9)
     pending=null
     canvas.style.cursor=tip?'pointer':''
     if(!pinned&&tip!==hover)display(tip,false)
   }
   canvas.addEventListener('pointermove',e=>{
+    tap.move(e)
     if(!enabled||pinned||e.buttons||e.pointerType==='touch')return
     pending=e
     if(!hoverFrame)hoverFrame=requestAnimationFrame(pickHover)
   })
-  canvas.addEventListener('pointerleave',()=>{pending=null;if(hover)display(null,false)})
+  canvas.addEventListener('pointerleave',hideHover)
   canvas.addEventListener('pointerdown',e=>{
     results.hidden=true
-    down=e.isPrimary&&e.button===0?{x:e.clientX,y:e.clientY,tip:pending?null:hover}:null
-    pending=null
-    if(hover)display(null,false)
+    tap.start(e)
+    hideHover()
   })
+  canvas.addEventListener('pointercancel',tap.cancel)
+  canvas.addEventListener('lostpointercapture',tap.cancel)
   canvas.addEventListener('pointerup',e=>{
-    if(down&&Math.hypot(down.x-e.clientX,down.y-e.clientY)<6){
-      const tip=down.tip||nearest(e.clientX,e.clientY,e.pointerType==='touch'?18:10)
-      if(tip){e.stopImmediatePropagation();focus(tip,true)}
-      else dismiss()
-    }
-    down=null
+    if(!tap.finish(e))return
+    const tip=nearest(e.clientX,e.clientY,e.pointerType==='touch'?18:10)
+    if(tip)focus(tip,true)
+    else if(!openProfileAt(e))dismiss()
   })
   let showingPath=false
   function focus(tip,direct=false){
+    pending=null
+    canvas.style.cursor=''
     results.hidden=true;finder.value='';finder.blur()
     const routes=showLore(tip)
     display(tip,true)
@@ -344,7 +348,19 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
     if(e.key==='Enter'&&matches.length)focus(matches[0])
     if(e.key==='ArrowDown'){e.preventDefault();results.querySelector('button')?.focus()}
   }
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'){dismiss();finder.blur()}})
+  document.addEventListener('keydown',e=>{
+    if(e.key!=='Escape'||e.isComposing)return
+    if(!results.hidden){
+      e.preventDefault()
+      e.stopPropagation()
+      results.hidden=true
+      finder.value=''
+      finder.blur()
+      return
+    }
+    dismiss()
+    finder.blur()
+  })
   document.addEventListener('pointerdown',e=>{if(!el('atlas').contains(e.target))results.hidden=true})
   el('atlas').addEventListener('focusout',e=>{if(e.relatedTarget&&!el('atlas').contains(e.relatedTarget))results.hidden=true})
   el('dismiss').onclick=dismiss
@@ -397,7 +413,7 @@ export function createAtlas({buds,canvas,camera,tree,age,clock,renderer,currentG
   }
   document.addEventListener('visibilitychange',releaseGaze)
   function updateGaze(gaze,now,inFlight){
-    if(!gaze?.ready||pinned||inFlight||down||!results.hidden){
+    if(!gaze?.ready||pinned||inFlight||tap.active||!results.hidden){
       if(!cursor.hidden)releaseGaze()
       return
     }

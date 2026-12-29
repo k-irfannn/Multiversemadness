@@ -21,3 +21,28 @@ export function cursorTravel(out,camera,cursor,distance){
   return out.set((cursor.x+m[8])/m[0],(cursor.y+m[9])/m[5],0)
     .applyQuaternion(camera.quaternion).multiplyScalar(distance)
 }
+
+// Remember the full gesture, even if a drag finishes where it started.
+export function createTap(){
+  let start=null,dragged=false
+  function move(e){
+    if(start&&e.pointerId===start.pointerId&&
+       Math.hypot(e.clientX-start.clientX,e.clientY-start.clientY)>=6)dragged=true
+  }
+  return {
+    get active(){return !!start},
+    start(e){
+      if(!e.isPrimary||e.button!==0){dragged=true;return}
+      start=e
+      dragged=false
+    },
+    move,
+    cancel(e){if(start?.pointerId===e.pointerId)start=null},
+    finish(e){
+      if(!start||e.pointerId!==start.pointerId)return false
+      move(e)
+      start=null
+      return !dragged
+    }
+  }
+}

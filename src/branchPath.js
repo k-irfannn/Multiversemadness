@@ -141,15 +141,16 @@ export function createPath(tree,wood,clock,currentGLSL,highlight){
       points.forEach((point,i)=>{
         if(i)length+=point.distanceTo(points[i-1])
         const j=side.length
-        for(const sign of [-1,1]){
-          pos.push(...point)
-          prev.push(...(points[i-1]||point))
-          next.push(...(points[i+1]||point))
-          side.push(sign)
-          along.push(length)
-          strength.push(intensity[priority])
-          comicTint.push(tint[priority])
-        }
+        // Each center point feeds both sides of the strip. Avoid iterating
+        // Vector3 objects and allocating temporary arrays per vertex.
+        const a=points[i-1]||point,b=points[i+1]||point
+        pos.push(point.x,point.y,point.z,point.x,point.y,point.z)
+        prev.push(a.x,a.y,a.z,a.x,a.y,a.z)
+        next.push(b.x,b.y,b.z,b.x,b.y,b.z)
+        side.push(-1,1)
+        along.push(length,length)
+        strength.push(intensity[priority],intensity[priority])
+        comicTint.push(tint[priority],tint[priority])
         if(i)index.push(j-2,j-1,j,j,j-1,j+1)
       })
       return length
@@ -164,7 +165,7 @@ export function createPath(tree,wood,clock,currentGLSL,highlight){
       const extension=[]
       let current=line,ring=0
       function append(point){
-        if(!current.length||point.distanceToSquared(current.at(-1))>1e-9)current.push(point)
+        if(!current.length||!point.equals(current.at(-1)))current.push(point)
       }
       for(const child of [...(children||[])].sort((a,b)=>a.fork-b.fork)){
         while(ring<=child.fork*part.count)append(read(part.first,part.sides,ring++))
