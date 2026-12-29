@@ -1,3 +1,5 @@
+import {readFileSync} from 'node:fs'
+import {joinRingNormals} from './src/materials.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
@@ -59,4 +61,23 @@ test('sunlit leaves bounce light toward a shaded bud',()=>{
   assert.ok(sky.direct(origin)<1)
   assert.ok(sky.bounce(origin)>0&&sky.bounce(origin)<1)
   assert.equal(bakeSky([{p:origin}]).bounce(origin),0)
+})
+
+test('bark UV seams keep distinct vertices and share a unit normal',()=>{
+  const normals=new T.Float32BufferAttribute([0,1,0, 0,0,1, 1,0,0],3)
+  joinRingNormals(normals,[0,2])
+  const n=i=>new T.Vector3().fromBufferAttribute(normals,i)
+  assert.deepEqual(n(0),n(2))
+  assert.ok(Math.abs(n(0).length()-1)<1e-6)
+  assert.equal(n(1).z,1)
+})
+
+test('local surface sets include WebP color, relief and packed scalar data',()=>{
+  for(const set of ['bark','leaf','rock','moss']){
+    for(const layer of set==='leaf'?['color','normal']:['color','normal','surface']){
+      const data=readFileSync(new URL(`./src/pbr/${set}-${layer}.webp`,import.meta.url))
+      assert.equal(data.toString('ascii',8,12),'WEBP')
+      assert.equal(data.readUInt32LE(4)+8,data.length)
+    }
+  }
 })

@@ -1,8 +1,9 @@
+import {goldReflectance} from './materials.js'
 import * as T from 'three'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 // Local units put the soles at zero and the hands at .78.
-export function buildThrone(redraw){
+export function buildThrone(redraw,stone){
   const group=new T.Group()
   const V=(...p)=>new T.Vector3(...p)
   const {cos,sin,PI}=Math
@@ -11,7 +12,7 @@ export function buildThrone(redraw){
   const surface=(color,metalness=0,roughness=.64)=>new T.MeshStandardMaterial({color,metalness,roughness,side:T.DoubleSide})
   const robe=surface(0x014131,.13,.67),fold=surface(0x064234,.14,.58)
   const leather=surface(0x051a16,.08,.82),hair=surface(0x100e0e,.08,.43)
-  const gold=surface(0xc49342,.51,.43),bronze=surface(0xa67937,.36,.58)
+  const gold=surface(goldReflectance,.86,.49),bronze=surface(0xa67937,.36,.58)
   const skin=surface(0xbb866c),jade=surface(0x064331,.58,.37)
   const pieces=new Map()
   // Full and distant versions share positions, UVs and normals. Only the
@@ -86,7 +87,9 @@ export function buildThrone(redraw){
     }
     g.computeVertexNormals();g.scale(w,h,d);g.translate(x,y,z);add(g,mat)
   }
-  rock(leather,0,-.095,-.15,.76,.128,.85)
+  const dais=new T.MeshStandardMaterial({color:0x838594,roughness:1,map:stone.color,
+    normalMap:stone.normal,roughnessMap:stone.surface,aoMap:stone.surface})
+  rock(dais,0,-.095,-.15,.76,.128,.85)
   rock(bronze,0,.41,-.035,.335,.094,.275)
   rock(gold,0,.595,-.154,.31,.32,.103)
   mantle(robe,[[.035,.44,.19,-.115],[.19,.36,.174,-.1],[.5,.274,.16,-.095],[.78,.237,.12,-.065],[.92,.19,.081,-.045]],.085)

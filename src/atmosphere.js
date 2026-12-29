@@ -39,9 +39,14 @@ export function landscape(scene,field,clock){
       vec2 uv=clamp(vUv.xy/vUv.w+ripple*vec2(.17,.39),.002,.998);
       vec3 reflection=texture2D(tDiffuse,uv).rgb;
       float shallows=1.-smoothstep(3.6,6.7,length(p)+a.x);
-      vec3 bottom=mix(vec3(.002,.013,.024),vec3(.014,.066,.048),shallows);
+      // Water transmission from Physically Based, with the optical path
+      // estimated from distance to the platform and the angle of view.
+      float path=mix(22.,1.6,shallows)/max(.34,cosine);
+      vec3 transmission=pow(vec3(.969,.996,.997),vec3(path));
+      vec3 bottom=mix(vec3(.006,.016,.027),vec3(.018,.065,.046),shallows)*transmission;
+      bottom+=vec3(.001,.009,.011)*(1.-transmission);
       vec3 c=mix(bottom,reflection,.19+.77*fresnel);
-      float sun=max(0.,dot(reflect(-v,n),sunward));
+      float sun=clamp(dot(reflect(-v,n),sunward),0.,1.);
       c+=vec3(1.,.76,.39)*(.046*pow(sun,66.)+.43*pow(sun,830.));
       gl_FragColor=vec4(c,1.);
     }`

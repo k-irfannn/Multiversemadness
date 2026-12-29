@@ -35,12 +35,13 @@ export function valleyFog(pass,composer,camera,field,time){
     target.depthTexture=new T.DepthTexture(target.width,target.height)
   }
   Object.assign(pass.uniforms,{
-    zScene:{value:null},terrainNoise:{value:field},fogTime:time,
+    pixel:{value:new T.Vector2()},zScene:{value:null},terrainNoise:{value:field},fogTime:time,
     eyeWorld:{value:camera.matrixWorld},unproject:{value:camera.projectionMatrixInverse},
     sunward:{value:sunward}
   })
   const render=pass.render
   pass.render=function(renderer,write,read,...rest){
+    this.uniforms.pixel.value.set(1/read.width,1/read.height)
     this.uniforms.zScene.value=read.depthTexture
     render.call(this,renderer,write,read,...rest)
   }
@@ -50,10 +51,37 @@ export function valleyFog(pass,composer,camera,field,time){
     uniform sampler2D zScene,terrainNoise;
     uniform vec3 sunward;
     uniform float fogTime;
-    vec3 mist(vec3 sceneColor, vec2 uv){
+    uniform vec2 pixel;
+    vec3 viewPoint(vec2 uv){
       float z=texture2D(zScene,uv).r;
-      vec4 local=unproject*vec4(vec3(uv,z)*2.-1.,1.);
-      vec3 ray=mat3(eyeWorld)*local.xyz/local.w;
+      vec4 p=unproject*vec4(vec3(uv,z)*2.-1.,1.);
+      return p.xyz/p.w;
+    }
+    // Gather short-range occlusion around root junctions and stone edges.
+    // Reject far samples to avoid dark outlines against the lake or sky.
+    float contact(vec3 p,vec2 uv){
+      if(p.z < -18.)return 1.;
+      vec3 r=viewPoint(uv+vec2(pixel.x,0.))-p,l=p-viewPoint(uv-vec2(pixel.x,0.));
+      vec3 u=viewPoint(uv+vec2(0.,pixel.y))-p,dn=p-viewPoint(uv-vec2(0.,pixel.y));
+      vec3 normal=cross(abs(r.z)<abs(l.z)?r:l,abs(u.z)<abs(dn.z)?u:dn);
+      if(dot(normal,normal)<1.e-16)return 1.;
+      normal=normalize(normal);
+      float radius=clamp(.036*-p.z,.025,.25);
+      vec2 stepUV=pixel*min(22.,radius/(-p.z*unproject[1][1]*pixel.y*2.));
+      vec2 dir=vec2(.832,.555);
+      float sum=0.;
+      for(int i=0;i<10;i++){
+        vec3 d=viewPoint(uv+dir*stepUV*(.15+.09*float(i)))-p;
+        float len=max(.00001,length(d));
+        sum+=max(0.,dot(d,normal)/len-.14)*(1.-smoothstep(.12,1.,len/radius));
+        dir=mat2(-.737,.676,-.676,-.737)*dir;
+      }
+      return 1.-min(.46,sum*.122)*(1.-smoothstep(12.,18.,-p.z));
+    }
+    vec3 mist(vec3 sceneColor, vec2 uv){
+      vec3 local=viewPoint(uv);
+      sceneColor*=contact(local,uv);
+      vec3 ray=mat3(eyeWorld)*local;
       vec3 origin=eyeWorld[3].xyz;
       float len=length(ray);
       if(len<1.)return sceneColor;

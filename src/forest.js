@@ -101,11 +101,14 @@ export function bakeSky(buds){
 // shoots, juvenile leaves and terminal sprays on the mature tree.
 function blade(){
   const g=new T.BufferGeometry(),p=[],uv=[],faces=[]
-  for(let i=0;i<=6;i++){
-    const t=i/6,w=.225*Math.pow(max(.001,sin(PI*t)),.78)*(1.2-.42*t)
+  // Cross sections bound the two Leaf001 silhouettes. Use an atlas
+  // coordinate independent of the curved mesh so veins follow the fold.
+  const outline=[[885,18],[821,22],[781,143],[664,197],[509,226],[367,183],[249,100],[104,24]]
+  for(let i=0;i<outline.length;i++){
+    const [row,extent]=outline[i],t=(885-row)/781,w=extent/810
     for(let j=-1;j<=1;j++){
-      p.push(j*w+.035*t*t,t,.15*sin(PI*t)-.17*t*t+Math.abs(j)*w*.36)
-      uv.push((j+1)/2,t)
+      p.push(j*w+.035*t*t,t,.12*sin(PI*t)-.15*t*t+Math.abs(j)*w*.33)
+      uv.push((256+j*extent)/1024,1-row/1024)
       const n=p.length/3-1
       if(i&&j>-1)faces.push(n-4,n-3,n,n-4,n,n-1)
     }
@@ -116,7 +119,7 @@ function blade(){
   return g
 }
 
-export function foliage(tree,buds,wood,trunk,sky,uniforms,wind){
+export function foliage(tree,buds,wood,trunk,sky,uniforms,wind,leafMaps={}){
   const random=randomStream(7412),dummy=new T.Object3D(),up=V(0,1,0)
   const axis=wood.attributes.axis,pos=wood.attributes.position,color=wood.attributes.color
   const center=V(),normal=V(),point=V()
@@ -139,6 +142,7 @@ export function foliage(tree,buds,wood,trunk,sky,uniforms,wind){
     }
     color.setXYZ(i,color.getX(i)*(occlusion+.42*bounce),color.getY(i)*(occlusion+.95*bounce),color.getZ(i)*(occlusion+.22*bounce))
     if(i>=trunk.first+(trunk.count+1)*trunk.sides||center.y>3.2)continue
+    if(trunk.sides>1&&(i-trunk.first+1)%trunk.sides===0)continue
     point.fromBufferAttribute(pos,i)
     normal.subVectors(point,center).normalize()
     const patch=sin(7*point.z+3*point.y)+.65*cos(13*point.x-5*point.y)-normal.x
@@ -187,7 +191,7 @@ export function foliage(tree,buds,wood,trunk,sky,uniforms,wind){
   const g=blade(),meta=new Float32Array(plants.length*4)
   const illumination=new Float32Array(plants.length*2)
   const mat=new T.ShaderMaterial({
-    uniforms:{...uniforms,sunward:{value:sunward}},side:T.DoubleSide,
+    uniforms:{...uniforms,sunward:{value:sunward},lamina:{value:leafMaps.color},leafRelief:{value:leafMaps.normal}},side:T.DoubleSide,
     vertexShader:wind+`
       attribute vec4 life;
       attribute vec2 irradiance;
@@ -196,8 +200,10 @@ export function foliage(tree,buds,wood,trunk,sky,uniforms,wind){
       varying vec2 st;
       varying vec3 pigment;
       varying float facing,back,dist,glint,seed;
+      varying vec3 bladeLight;
       void main(){
         st=uv;
+        float along=clamp((uv.y-.136)*1.311,0.,1.);
         float kind=life.y;seed=life.w;
         float grow=smoothstep(life.x,life.x+1.1,age);
         if(kind>2.5)grow*=1.-smoothstep(10.5,14.,age);
@@ -207,14 +213,17 @@ export function foliage(tree,buds,wood,trunk,sky,uniforms,wind){
         if(kind>1.5&&kind<2.5)anchor.y-=.16*(1.-smoothstep(1.6,4.,age))*exp(-max(0.,anchor.y)*3.);
         vec3 q=position;
         q.x*=mix(.09,1.,grow);
-        q.z+=q.x*(seed-.5)*uv.y*1.76+.35*(seed-.44)*uv.y*uv.y;
-        q.x+=.092*(seed-.48)*sin(uv.y*3.14159);
-        q.z+=uv.y*uv.y*(.1*sin(time*1.3+seed*47.)+.35*(1.-grow));
+        q.z+=q.x*(seed-.5)*along*1.76+.35*(seed-.44)*along*along;
+        q.x+=.092*(seed-.48)*sin(along*3.14159);
+        q.z+=along*along*(.1*sin(time*1.3+seed*47.)+.35*(1.-grow));
         vec3 p=anchor+branchOffset(anchor,time)+mat3(instanceMatrix)*q*grow;
         vec4 v=modelViewMatrix*vec4(p,1.);
         dist=-v.z;
         vec3 n=normalize(normalMatrix*mat3(instanceMatrix)*(normal-vec3((seed-.5)*uv.y*1.76,0.,0.)));
         vec3 light=mat3(viewMatrix)*sunward;
+        vec3 across=normalize(normalMatrix*instanceMatrix[0].xyz);
+        vec3 midrib=normalize(normalMatrix*instanceMatrix[1].xyz);
+        bladeLight=vec3(dot(light,across),dot(light,midrib),dot(light,n));
         n*=sign(dot(n,-v.xyz));
         float direct=.065+.935*irradiance.x;
         facing=direct*max(0.,dot(n,light));
@@ -233,23 +242,26 @@ export function foliage(tree,buds,wood,trunk,sky,uniforms,wind){
       varying vec2 st;
       varying vec3 pigment;
       varying float facing,back,dist,glint,seed;
+      varying vec3 bladeLight;
       uniform float highlight,cutaway;
+      uniform sampler2D lamina,leafRelief;
       void main(){
         if(dist<cutaway)discard;
-        float x=abs(st.x-.5),y=st.y;
-        float detail=1.-smoothstep(.012,.11,fwidth(y));
-        float side=sign(st.x-.5);
-        float vein=y*9.-x*(2.23+1.17*x)+.27*side+.14*sin(y*16.+seed*8.);
-        float band=abs(fract(vein)-.5);
-        if(x>.5-detail*(.019+.055*band+.021*sin(94.*y+seed*8.)))discard;
-        float rib=1.-smoothstep(.003,.019*(1.2-y)+.005,x);
-        float veins=(1.-smoothstep(.0,.055,band))*(1.-x*1.55);
-        float freckles=sin(173.*x+sin(y*153.))*sin(124.*y+seed*23.+x*18.);
-        float pattern=detail*(.37*rib+.33*veins+.079*freckles+.15*band);
-        vec3 c=pigment*(vec3(.48,.62,.81)+facing*1.49+back*vec3(2.88,1.98,.69));
-        c*=.57+.53*y+pattern;
-        c+=glint*vec3(.26,.23,.15)*(.74+.35*freckles*detail);
-        c=mix(c,c*vec3(1.68,.65,.3),smoothstep(.415,.5,x)*detail*seed);
+        // The left half is the pale underside, the right the upper face.
+        vec2 uvLeaf=st+vec2(gl_FrontFacing?.5:0.,0.);
+        vec4 leaf=texture2D(lamina,uvLeaf);
+        float detail=1.-smoothstep(.012,.11,fwidth(st.y));
+        if(leaf.a<mix(.28,.52,detail))discard;
+        vec3 N=texture2D(leafRelief,uvLeaf).xyz*2.-1.;
+        float shading=clamp(dot(N.xy,bladeLight.xy)*1.4,-.55,.55);
+        vec3 laminaColor=mix(vec3(1.),clamp(leaf.rgb*vec3(5.2,3.6,16.),.25,2.55),.81);
+        float thickness=clamp(.5+leaf.g*.93,.52,1.);
+        vec3 c=pigment*laminaColor*(vec3(.47,.62,.84)+facing*1.54+
+          back*vec3(2.46,1.86,.71)*thickness);
+        float vein=1.-smoothstep(.001,.008,abs(st.x-.247));
+        float textureContrast=clamp((leaf.g-.23)*1.3,-.25,.31);
+        c*=(.67+.43*st.y)*(1.+shading*.95)*(1.+detail*(textureContrast+.18*vein));
+        c+=glint*vec3(.21,.22,.16)*clamp(.94+shading*2.3,.1,1.6);
         gl_FragColor=vec4(c*(1.-.68*highlight),1.);
       }`
   })
@@ -261,6 +273,20 @@ export function foliage(tree,buds,wood,trunk,sky,uniforms,wind){
   })
   g.setAttribute('irradiance',new T.InstancedBufferAttribute(illumination,2))
   g.setAttribute('life',new T.InstancedBufferAttribute(meta,4))
+  // Use the visible growth and wind transforms in the cached shadow
+  // pass. Alpha cutouts keep the gaps between individual leaves open.
+  mesh.castShadow=true
+  mesh.customDepthMaterial=new T.ShaderMaterial({
+    uniforms:mat.uniforms,side:T.DoubleSide,vertexShader:mat.vertexShader,
+    fragmentShader:`
+      #include <packing>
+      varying vec2 st;
+      uniform sampler2D lamina;
+      void main(){
+        if(texture2D(lamina,st).a<.4)discard;
+        gl_FragColor=packDepthToRGBA(gl_FragCoord.z);
+      }`
+  })
   mesh.frustumCulled=false
   tree.add(mesh)
   return age=>{

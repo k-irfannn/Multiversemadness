@@ -6,6 +6,7 @@ import {buildThrone} from './throne.js'
 import {EffectComposer} from 'three/examples/jsm/postprocessing/EffectComposer.js'
 import {RenderPass} from 'three/examples/jsm/postprocessing/RenderPass.js'
 import {UnrealBloomPass} from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
+import {loadSurfaces,joinRingNormals} from './materials.js'
 import {citadel} from './citadel.js'
 import {eveningSky,sunward} from './daylight.js'
 import {landscape,finishPass} from './atmosphere.js'
@@ -20,9 +21,8 @@ renderer.shadowMap.autoUpdate=false
 renderer.shadowMap.type=T.PCFSoftShadowMap
 const field=forestTexture()
 field.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy())
-const bark=new T.TextureLoader().load(new URL('./bark.png',import.meta.url).href,()=>invalidate())
-bark.wrapS=bark.wrapT=T.RepeatWrapping
-bark.anisotropy=4
+const surfaces=loadSurfaces(renderer,()=>{shadowAge=-1;invalidate()})
+const {bark,moss}=surfaces
 const V=(...args)=>new T.Vector3(...args),up=V(0,1,0)
 const {sin,cos,PI,pow,max,min}=Math, tau=PI*2
 let seed=94253
@@ -40,9 +40,10 @@ scene.add(new T.HemisphereLight(0xb3d4ff,0x605230,.94))
 const sun=new T.DirectionalLight(0xffdfae,3.14)
 sun.position.copy(sunward).multiplyScalar(25)
 sun.castShadow=true
-sun.shadow.mapSize.set(1024,1024)
+const shadowSize=innerWidth<720?1024:2048
+sun.shadow.mapSize.set(shadowSize,shadowSize)
 Object.assign(sun.shadow.camera,{left:-14,right:14,top:16,bottom:-9,near:.1,far:58})
-sun.shadow.normalBias=.022
+sun.shadow.normalBias=.014
 sun.shadow.bias=-.00023
 sun.shadow.camera.updateProjectionMatrix()
 scene.add(sun)
@@ -89,30 +90,45 @@ const currentGLSL=`
   }
 `
 function growingMaterial(){
-  const material=new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:true,roughness:.89,bumpMap:field,bumpScale:.018})
+  const material=new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:true,roughness:1,normalMap:bark.normal})
   material.customProgramCacheKey=()=>'wood'
   material.onBeforeCompile=shader=>{
     {
-      shader.uniforms.bark={value:bark}
-      shader.uniforms.field={value:field}
-      shader.fragmentShader='uniform sampler2D bark,field;uniform float age;varying vec2 grainUV;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+      Object.assign(shader.uniforms,{
+        field:{value:field},bark:{value:bark.color},barkData:{value:bark.surface},
+        mossMap:{value:moss.color},mossData:{value:moss.surface},mossNormal:{value:moss.normal}
+      })
+      shader.fragmentShader=`
+        uniform sampler2D bark,field,barkData,mossMap,mossData,mossNormal;
+        uniform float age;
+        varying vec2 grainUV;
+      `+shader.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
-        vec3 grain=texture2D(bark,grainUV).rgb;
-        vec3 ridge=texture2D(field,grainUV).rgb;
+        vec3 woodColor=texture2D(bark,grainUV).rgb;
+        vec3 grain=sqrt(woodColor);
+        vec3 surface=texture2D(barkData,grainUV).rgb;
         vec2 slope=vec2(organic.x+.63*organic.z,organic.y-.26*organic.z);
         float moisture=texture2D(field,slope*vec2(.58,.26)).g;
-        float moss=smoothstep(.51,.67,moisture+.18*exp(-abs(organic.y)*.7)-.06*organic.x+
-          .11*(ridge.b-.5)-.043*max(0.,organic.y-1.));
-        moisture+=.14*texture2D(field,slope*3.).b;
-        moss*=smoothstep(5.,11.,age)*(1.-smoothstep(2.7,4.2,organic.y));
-        vec3 timber=diffuseColor.rgb*(.24+ridge.r*1.46)*(.52+grain*grain*3.8);
-        vec3 barkScale=texture2D(field,slope*vec2(2.1,1.19)).rgb;
-        float cracks=smoothstep(.14,.47,barkScale.r+.19*ridge.r);
-        timber*=.29+.71*cracks;
-        float lichen=smoothstep(.68,.79,moisture+.19*barkScale.g-.09*ridge.b);
-        timber=mix(timber,vec3(.122,.149,.078)*(.34+barkScale.b),lichen*.65);
-        timber=mix(timber,mix(vec3(.009,.026,.006),vec3(.126,.186,.028),ridge.b)*(.31+ridge.r)*(.52+barkScale.g),moss);
+        vec2 patchUV=grainUV*vec2(1.5,3.);
+        vec3 turf=texture2D(mossMap,patchUV).rgb;
+        vec3 mossProps=texture2D(mossData,patchUV).rgb;
+        float humidity=moisture+.21*exp(-abs(organic.y)*.7)-.057*organic.x
+          -.043*max(0.,organic.y-1.)+.21*(mossProps.b-.5)+.13*(.5-surface.b);
+        float moss=smoothstep(.488,.659,humidity)*smoothstep(5.,11.,age)*(1.-smoothstep(2.7,4.2,organic.y));
+        vec3 variation=clamp(diffuseColor.rgb*vec3(7.2,8.2,8.6),.15,1.65);
+        vec3 timber=woodColor*mix(vec3(.62,.415,.29),variation,.53)*(.32+.88*surface.b);
+        timber=mix(timber,turf*vec3(.32,.68,.25)*(.5+.52*mossProps.r),moss);
         diffuseColor.rgb=mix(vec3(.038,.39,.078),timber,smoothstep(2.,6.4,age));
+      `).replace('#include <roughnessmap_fragment>',`
+        float damp=1.-smoothstep(-.17,.075,organic.y);
+        float roughnessFactor=clamp(.22+mix(surface.g,mossProps.g,moss)*.82-.19*damp,.46,.98);
+        diffuseColor.rgb*=1.-.28*damp;
+      `).replace('#include <normal_fragment_maps>',`
+        vec3 dry=texture2D(normalMap,grainUV).xyz*2.-1.;
+        vec3 wet=texture2D(mossNormal,patchUV).xyz*2.-1.;
+        vec3 relief=mix(dry,wet,moss*.83);
+        relief.xy*=smoothstep(1.9,6.4,age)*.87;
+        normal=normalize(tbn*relief);
       `)
     }
     shader.fragmentShader='varying vec3 organic;uniform float time;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
@@ -120,7 +136,7 @@ function growingMaterial(){
        float cloud=smoothstep(2.4,5.8,h);
        float core=exp(-pow(abs(h-1.45)*1.12,2.))*exp(-dot(organic.xz,organic.xz)*.81);
        vec2 fiber=vec2(grainUV.x-.15*h+.06*sin(h*3.+organic.x*2.),grainUV.y);
-       vec3 furrow=texture2D(bark,fiber*vec2(1.12,.55)).rgb;
+       vec3 furrow=sqrt(texture2D(bark,fiber*vec2(1.12,.55)).rgb);
        float ribs=1.-smoothstep(.15,.56,furrow.r);
        ribs*=.67+.33*sin(organic.x*8.+organic.z*5.-h*4.+grain.g*3.);
        float lit=pow(ribs,2.)*pow(grain.g,1.25)*(.9+.18*sin(time*1.6-h*4.));
@@ -134,7 +150,7 @@ function growingMaterial(){
        float pulse=pow(.5+.5*cos(flow-phase+organic.x*1.12),12.);
        float edge=pow(1.-abs(dot(normal,normalize(vViewPosition))),2.);
        totalEmissiveRadiance+=mix(vec3(.018,.76,1.34),vec3(.28,.33,1.65),.5+.5*sin(organic.x+h))*
-           cloud*(.026+.43*edge)*(.24+(1.1+1.95*filament)*pulse)*(.26+grain.b);
+           cloud*(.026+.43*edge)*(.28+(1.1+1.95*filament)*pulse)*(.26+grain.b);
        totalEmissiveRadiance+=vec3(.008,.37,.24)*edge*thread*(1.-cloud)*.43;
        totalEmissiveRadiance+=vec3(.004,.133,.39)*cloud*(.09+thread)*(.026+grain.r*.84);
        totalEmissiveRadiance+=vec3(.002,.38,.24)*(lit+.04*thread)*exp(-abs(h)*.53);
@@ -156,19 +172,26 @@ function growingMaterial(){
       if(sprouted<.025 || (cutaway>0. && gl_FragCoord.w>1./cutaway)) discard;
     `)
     shader.uniforms.age=age;shader.uniforms.time=clock
-    shader.vertexShader=currentGLSL+`varying float sprouted; attribute float pathMask,comicMask; varying float vPath,vComic; varying vec3 organic; varying vec2 grainUV; uniform float age,time; attribute vec3 axis; attribute vec2 dates;\n`+shader.vertexShader.replace('#include <begin_vertex>',`
+    shader.vertexShader=currentGLSL+`uniform sampler2D barkData; varying float sprouted; attribute float pathMask,comicMask; varying float vPath,vComic; varying vec3 organic; varying vec2 grainUV; uniform float age,time; attribute vec3 axis; attribute vec2 dates;\n`+shader.vertexShader.replace('#include <begin_vertex>',`
       float maturity=smoothstep(0.,1.,(age-dates.x)/1.35);
       if(dates.y>0.) maturity*=1.-smoothstep(dates.y,dates.y+1.5,age);
       sprouted=maturity;vPath=pathMask;vComic=comicMask;grainUV=uv;organic=position;
       maturity*=.105+.895*smoothstep(3.7,11.,age);
-      vec3 transformed=axis+(position-axis)*maturity;
+      vec3 radial=position-axis;
+      float radius=length(radial);
+      float relief=0.;
+      if(radius>.038){
+        float height=textureLod(barkData,uv,2.).b;
+        relief=(height-.73)*min(.041,radius*.21)*smoothstep(.038,.11,radius);
+      }
+      vec3 transformed=axis+radial*maturity*(1.+relief/max(.001,radius));
       transformed.y-=.16*(1.-smoothstep(1.6,4.,age))*exp(-max(0.,axis.y)*3.);
       transformed+=branchOffset(axis,time);
     `)
   }
   return material
 }
-const uvs=[],clusters=new Map()
+const uvs=[],seams=[],clusters=new Map()
 const wood=batch()
 const brown=new T.Color(0x49342c),lightBark=new T.Color(0xa48762)
 const dark=new T.Color(0x061934),lime=new T.Color(0x0958bf)
@@ -192,7 +215,11 @@ function limb(points,r0,r1,start,end,root=false){
   // and fewer points per ring when their projected size is small.
   const levels=r0>.1?count:r0<.025?2:4
   const around=r0>.1?sides:r0<.05?3:6
-  const vertexAt=(j,k)=>first+Math.round(count*j/levels)*sides+Math.floor(sides*(k%around)/around)
+  // Split the cylinder at one meridian so interpolation never wraps
+  // back across a whole texture on the final face of each ring.
+  const stride=sides+1
+  const repeats=Math.max(1,Math.round(r0*9))
+  const vertexAt=(j,k)=>first+Math.round(count*j/levels)*stride+Math.floor(sides*k/around)
   for(let j=0;j<levels;j++)for(let k=0;k<around;k++){
     const a=vertexAt(j,k),b=vertexAt(j,k+1),c=vertexAt(j+1,k),d=vertexAt(j+1,k+1)
     coarse.push(a,b,c,b,d,c)
@@ -203,6 +230,7 @@ function limb(points,r0,r1,start,end,root=false){
     const t=j/count,c=curve.getPointAt(t)
     const radius=r1+(r0-r1)*pow(1-t,1.15)
     const flare=root?1:1+.51*Math.exp(-t*13)
+    let seamPoint,seamColor
     for(let k=0;k<sides;k++){
       const a=tau*k/sides
       const groove=ridges[k]+sin(9*a+t*4)*.39+sin(5*a-t*3)*.31
@@ -213,18 +241,22 @@ function limb(points,r0,r1,start,end,root=false){
       const color=brown.clone().lerp(lightBark,random()*.46).multiplyScalar(max(.16,.8+groove*.52+noise()*.26))
       if(c.y>3.1)color.lerp(new T.Color(0x063954),.46)
       if(c.y<.53&&random()>.4)color.lerp(dark,.36)
-      uvs.push(k/sides*Math.max(1,Math.round(r0*5)),t*length*.81)
+      if(!k){seamPoint=p;seamColor=color}
+      uvs.push(k/sides*repeats,t*length*.84)
       bounds.expandByPoint(p)
       const i=wood.vertex(p,color,c,start+t*(end-start))
       if(j){
-        const n=(k+1)%sides
+        const n=k+1
         fine.push(prev+k,prev+n,i,prev+n,i-k+n,i)
         wood.index.push(prev+k,prev+n,i,prev+n,i-k+n,i)
       }
-      if(k===sides-1)prev=i-k
     }
+    uvs.push(repeats,t*length*.84)
+    const last=wood.vertex(seamPoint,seamColor,c,start+t*(end-start))
+    prev=last-sides
+    seams.push(prev,last)
   }
-  curve.route={first,sides,count}
+  curve.route={first,sides:stride,count}
   return curve
 }
 const trunk=limb([V(0,-.16,0),V(.06,.55,.1),V(.26,1.32,.05),V(.12,2.05,-.15),
@@ -343,8 +375,10 @@ const branches=wood.build(tree,growingMaterial())
 // All cells share vertex buffers. Only nearby portions of the crown need
 // every bark ring. A margin covers the displacement in branchOffset().
 const shared=branches.geometry
+joinRingNormals(shared.attributes.normal,seams)
+seams.length=0
 const skyVisibility=bakeSky(buds)
-const growLeaves=foliage(tree,buds,shared,trunk.route,skyVisibility,{age,time:clock,highlight,cutaway},currentGLSL)
+const growLeaves=foliage(tree,buds,shared,trunk.route,skyVisibility,{age,time:clock,highlight,cutaway},currentGLSL,surfaces.leaf)
 const path=createPath(tree,shared,clock,currentGLSL,highlight)
 shared.setAttribute('uv',new T.Float32BufferAttribute(uvs,2))
 // One draw for the overview, independently culled cells for close-ups.
@@ -369,14 +403,26 @@ for(const {fine,coarse,bounds,birth} of clusters.values()){
 clusters.clear()
 uvs.length=0
 const eye=V(),offset=V(),lookPoint=V()
-const loki=buildThrone(()=>invalidate())
+const loki=buildThrone(()=>invalidate(),surfaces.rock)
 tree.add(loki)
 loki.position.set(0,seatY,seatZ)
 const keyLight=new T.PointLight(0xffe1b3,0,2.15)
 scene.add(keyLight)
 
 
-const panorama=new T.TextureLoader().load(new URL('./nebula.png',import.meta.url).href,()=>invalidate())
+const panorama=new T.TextureLoader().load(new URL('./nebula.png',import.meta.url).href,()=>{
+  // Convolve the same sky seen above the lake once, for glossy surfaces
+  // and diffuse fill in the sheltered parts of the tree.
+  const probe=new T.Scene()
+  const dome=eveningSky(panorama)
+  probe.add(dome)
+  const generator=new T.PMREMGenerator(renderer)
+  scene.environment=generator.fromScene(probe,.037,.1,220).texture
+  scene.environmentIntensity=.48
+  generator.dispose()
+  dome.material.dispose();dome.geometry.dispose()
+  invalidate()
+})
 panorama.colorSpace=T.SRGBColorSpace
 panorama.wrapS=T.MirroredRepeatWrapping
 const sky=eveningSky(panorama)
@@ -453,7 +499,7 @@ composer.addPass(bloom)
 const grade=finishPass(composer,camera,field,clock)
 const water=landscape(scene,field,clock)
 
-citadel(scene,field)
+citadel(scene,field,surfaces.rock)
 const scales=bulbScales(scene,field)
 const seedHull=new T.SphereGeometry(1,40,32)
 for(let i=0;i<seedHull.attributes.position.count;i++){
@@ -614,7 +660,7 @@ function paint(){
   const radius=viewDistance(t)*zoom*Math.exp(depth)*T.MathUtils.lerp(1,max(camera.aspect,1.04)/max(camera.aspect,1.17),center)
   // Branch and overview share a single dolly. Ease the focal point back
   // toward the trunk as the branch recedes, without dropping the selection.
-  nearDetail.value=manual?1-smooth(radius,2,12):0
+  nearDetail.value=manual?1-smooth(radius,2,12):close
   lastRadius=radius
   const weight=destination&&!manual?(trip?1:1-smooth(zoom,5/viewDistance(16),.96)):0
   aim.set(0,focus,targetZ)
@@ -628,7 +674,10 @@ function paint(){
   framing=trip?T.MathUtils.lerp(trip.framing,targetFraming,smooth(flight,0,1)):targetFraming
   frameProfile(camera,framing)
   camera.lookAt(offset.x+look.x,look.y+offset.y,look.z+offset.z)
-  const clip=manual?manualClip*min(1,radius/manualStartRadius)*(1-smooth(radius,5,13)):destination?max(0,radius-.85)*(1-smooth(radius,5,13)):close*max(0,radius-.34)*(1-smooth(offset.length(),.35,1.5))
+  // Leave the near roots intact from the open side of the throne.
+  // Only cut into the trunk when orbiting behind it or visiting a tip.
+  const cover=1-smooth(cos(a),.36,.71)
+  const clip=manual?manualClip*min(1,radius/manualStartRadius)*(1-smooth(radius,5,13)):destination?max(0,radius-.85)*(1-smooth(radius,5,13)):cover*close*max(0,radius-.34)*(1-smooth(offset.length(),.35,1.5))
   cutaway.value=T.MathUtils.lerp(fromClip,clip,smooth(flight,0,1))
   eye.copy(camera.position).divide(tree.scale)
   loki.updateDetail(eye.distanceTo(loki.position)*min(width,height))

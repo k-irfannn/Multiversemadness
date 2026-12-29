@@ -1,34 +1,44 @@
+import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import {brassReflectance} from './materials.js'
 import * as T from 'three'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 // A fractured observatory floor at the waterline. Independent random
 // stream so adding masonry cannot change the assignment of universes.
-export function citadel(scene,field){
+export function citadel(scene,field,rock){
   let seed=9381
   const rand=()=> (seed=seed*16807%2147483647)/2147483647
   const {sin,cos,PI}=Math,tau=2*PI
   const basalt=[],inlay=[]
-  const stone=new T.MeshStandardMaterial({color:0x4a4756,roughness:.68,metalness:.18,side:T.DoubleSide,
-    bumpMap:field,bumpScale:.024})
+  const stone=new T.MeshStandardMaterial({
+    color:0xb5bdd8,roughness:1,metalness:0,side:T.DoubleSide,
+    map:rock.color,normalMap:rock.normal,roughnessMap:rock.surface,aoMap:rock.surface,
+    normalScale:new T.Vector2(.45,.45)
+  })
   stone.onBeforeCompile=s=>{
-    s.vertexShader='varying vec3 ruin;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nruin=position;')
-    s.fragmentShader='varying vec3 ruin;\n'+s.fragmentShader.replace('#include <color_fragment>',`
+    s.uniforms.field={value:field}
+    s.vertexShader='varying float elevation;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n elevation=position.y;')
+    s.fragmentShader='varying float elevation; uniform sampler2D field;\n'+s.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
-      vec2 p=ruin.xz+ruin.y*vec2(.57,.92);
-      vec3 strata=texture2D(bumpMap,p*.68).rgb;
-      float seam=texture2D(bumpMap,p*.19+.024*strata.b).g;
-      diffuseColor.rgb*=.24+.73*strata.r+.39*strata.b;
-      float kintsugi=(1.-smoothstep(.001,.006,abs(seam-.557)))*(1.-smoothstep(.01,.082,fwidth(seam)));
+      vec3 strata=texture2D(roughnessMap,vMapUv).rgb;
+      float seam=texture2D(field,vMapUv*.22+.008*strata.b).g;
+      float kintsugi=1.-smoothstep(.0003,.003+min(.006,fwidth(seam)*.45),abs(seam-.615));
+      kintsugi*=.63*(1.-smoothstep(.005,.026,fwidth(seam)));
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.26,.071),kintsugi);
+    `).replace('#include <roughnessmap_fragment>',`
+      float wet=1.-smoothstep(-.27,-.085,elevation+.095*(strata.b-.6));
+      float roughnessFactor=clamp(.24+strata.g*.78-.35*wet,.33,.97);
+      diffuseColor.rgb*=1.-.38*wet;
     `).replace('#include <emissivemap_fragment>',`
       totalEmissiveRadiance+=vec3(.08,.052,.019)*kintsugi;
     `)
   }
-  const brass=new T.MeshStandardMaterial({color:0xb99b54,metalness:.62,roughness:.42,emissive:0x52391d})
+  const brass=new T.MeshStandardMaterial({color:brassReflectance,metalness:.86,roughness:.49,
+    bumpMap:field,bumpScale:.0009})
   function block(x,y,z,w,h,d,a,tilt=0,metal=false){
-    const g=new T.BoxGeometry(w,h,d)
+    const g=new RoundedBoxGeometry(w,h,d,1,Math.min(.027,w*.09,h*.09,d*.09))
     g.rotateZ(tilt);g.rotateY(-a);g.translate(x,y,z)
-    ;(metal?inlay:basalt).push(g.toNonIndexed())
+    ;(metal?inlay:basalt).push(g.index?g.toNonIndexed():g)
   }
   function slab(inner,outer,start,end,y,depth,metal=false){
     const p=[],uv=[]
@@ -86,21 +96,36 @@ export function citadel(scene,field){
   }
   for(const [parts,mat] of [[basalt,stone],[inlay,brass]]){
     const mesh=new T.Mesh(mergeGeometries(parts),mat)
+    // A common world scale prevents the rock grain from stretching
+    // across tall piers or collapsing on the vertical slab edges.
+    const {position,normal,uv}=mesh.geometry.attributes
+    for(let i=0;i<position.count;i+=3){
+      const sum=axis=>Math.abs(axis(i)+axis(i+1)+axis(i+2))
+      const nx=sum(j=>normal.getX(j)),ny=sum(j=>normal.getY(j)),nz=sum(j=>normal.getZ(j))
+      for(let j=i;j<i+3;j++){
+        const x=position.getX(j),y=position.getY(j),z=position.getZ(j)
+        if(ny>nx&&ny>nz)uv.setXY(j,x*.73,z*.73)
+        else uv.setXY(j,(nx>nz?z:x)*.73,y*.73)
+      }
+    }
     mesh.castShadow=mesh.receiveShadow=true
     scene.add(mesh)
     for(const g of parts)g.dispose()
   }
   const rubble=new T.InstancedMesh(new T.DodecahedronGeometry(1,0),new T.MeshStandardMaterial({
-    color:0x292638,roughness:.83,emissive:0x080817}),280)
+    color:0x9994ad,roughness:1,map:rock.color,normalMap:rock.normal,roughnessMap:rock.surface}),280)
   const o=new T.Object3D()
   for(let i=0;i<rubble.count;i++){
     const tile=tiles[Math.floor(rand()*tiles.length)]
     const a=tile.a+(.12+.76*rand())*(tile.b-tile.a),r=tile.r-.12-.68*rand()
-    const s=.018+.22*rand()**3
+    // Small chips at the entrance, larger broken blocks at the rim.
+    const size=.018+.22*rand()**3
+    const s=Math.abs(r*cos(a))<.85&&r*sin(a)>0?size*.23:size
     o.position.set(r*cos(a),tile.y+.08*s,r*sin(a))
     o.scale.set(s,s*(.45+rand()*1.33),s*.78)
     o.rotation.set(rand()*6,rand()*5,a)
     o.updateMatrix();rubble.setMatrixAt(i,o.matrix)
   }
+  rubble.castShadow=rubble.receiveShadow=true
   scene.add(rubble)
 }
